@@ -1,0 +1,12 @@
+dependencies {
+    implementation 'commons-io:commons-io:2.20.0'
+    implementation 'org.apache.commons:commons-lang3:3.18.0'
+    runtimeOnly 'org.hsqldb:hsqldb:2.4.0'
+    implementation 'com.zaxxer:HikariCP:4.0.3'
+    implementation 'org.slf4j:slf4j-api:1.7.36'
+    runtimeOnly 'org.slf4j:slf4j-jdk14:1.7.36'
+    runtimeOnly 'com.mysql:mysql-connector-j:8.4.0'
+    implementation 'org.xerial:sqlite-jdbc:3.53.4.0'
+    compileOnly 'com.google.code.gson:gson:2.8.6'
+    testImplementation 'com.google.code.gson:gson:2.8.6'
+}

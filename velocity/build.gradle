@@ -1,0 +1,37 @@
+apply plugin: 'com.gradleup.shadow'
+
+dependencies {
+    compileOnly 'com.velocitypowered:velocity-api:4.1.0-SNAPSHOT'
+    annotationProcessor 'com.velocitypowered:velocity-api:4.1.0-SNAPSHOT'
+    compileOnly 'net.luckperms:api:5.2'
+    implementation 'org.yaml:snakeyaml:2.4'
+    implementation 'org.slf4j:slf4j-api:1.7.36'
+    implementation project(':core')
+    testImplementation 'com.velocitypowered:velocity-api:4.1.0-SNAPSHOT'
+    testImplementation 'net.luckperms:api:5.2'
+}
+
+sourceSets.test.resources.srcDir project(':core').file('src/main/resources')
+
+tasks.named('jar') {
+    archiveBaseName = 'AdvancedBan-Neo-Velocity'
+    archiveClassifier = 'plain'
+}
+
+tasks.named('shadowJar') {
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    filesMatching('META-INF/services/**') { duplicatesStrategy = DuplicatesStrategy.INCLUDE }
+    archiveBaseName = 'AdvancedBan-Neo-Velocity'
+    archiveClassifier = ''
+    archiveVersion = "${project.version}-${rootProject.buildLabel}"
+    relocate 'org.apache.commons', 'me.leoko.advancedban.shaded.org.apache.commons'
+    relocate 'org.slf4j', 'me.leoko.advancedban.shaded.org.slf4j'
+    relocate 'com.zaxxer.hikari', 'me.leoko.advancedban.shaded.com.zaxxer.hikari'
+    relocate 'org.hsqldb', 'me.leoko.advancedban.shaded.org.hsqldb'
+    relocate 'org.yaml.snakeyaml', 'me.leoko.advancedban.shaded.org.yaml.snakeyaml'
+    mergeServiceFiles()
+}
+
+tasks.named('build') {
+    dependsOn tasks.named('shadowJar')
+}

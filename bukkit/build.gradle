@@ -1,0 +1,14 @@
+dependencies {
+    compileOnly 'io.papermc.paper:paper-api:26.2.build.87-stable'
+    implementation 'org.bstats:bstats-bukkit:1.5'
+    compileOnly('com.github.MilkBowl:VaultAPI:1.7') {
+        exclude group: 'org.bukkit', module: 'bukkit'
+    }
+    compileOnly 'com.googlecode.json-simple:json-simple:1.1.1'
+    implementation project(':core')
+    testImplementation 'io.papermc.paper:paper-api:26.2.build.87-stable'
+    testImplementation('com.github.MilkBowl:VaultAPI:1.7') {
+        exclude group: 'org.bukkit', module: 'bukkit'
+    }
+    testImplementation 'com.googlecode.json-simple:json-simple:1.1.1'
+}

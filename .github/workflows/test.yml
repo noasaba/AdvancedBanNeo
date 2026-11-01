@@ -38,10 +38,10 @@ jobs:
       with:
         distribution: temurin
         java-version: '25'
-        cache: maven
+        cache: gradle
 
-    - name: Test with Maven
-      run: mvn -B clean verify --file pom.xml
+    - name: Test with Gradle
+      run: bash gradlew --no-daemon clean check shadowJar
 
     - name: Verify packaged compatibility boundaries
       run: bash scripts/verify-artifacts.sh

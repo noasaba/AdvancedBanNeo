@@ -1,0 +1,81 @@
+plugins {
+    id 'com.gradleup.shadow' version '9.6.1' apply false
+}
+
+group = 'me.leoko.advancedban'
+version = findProperty('releaseVersion') ?: '2.4.0-beta.1'
+
+ext.buildLabel = findProperty('buildLabel') ?: 'RELEASE'
+ext.junitVersion = '5.12.2'
+
+allprojects {
+    group = rootProject.group
+    version = rootProject.version
+}
+
+subprojects {
+    apply plugin: 'java'
+    apply plugin: 'maven-publish'
+
+    configurations.configureEach {
+        attributes.attribute(org.gradle.api.attributes.java.TargetJvmVersion.TARGET_JVM_VERSION_ATTRIBUTE, 25)
+    }
+
+    java {
+        toolchain {
+            languageVersion = JavaLanguageVersion.of(25)
+        }
+        // The plugin targets still emit Java 8 bytecode, but resolving the
+        // 26.2 Paper API requires the consumer's Gradle JVM attribute to be 25.
+        targetCompatibility = JavaVersion.toVersion(25)
+    }
+
+    tasks.withType(JavaCompile).configureEach {
+        options.encoding = 'UTF-8'
+        options.release.set(project.name == 'velocity' ? 25 : 8)
+    }
+
+    tasks.withType(Test).configureEach {
+        useJUnitPlatform()
+        systemProperty 'file.encoding', 'UTF-8'
+    }
+
+    dependencies {
+        testImplementation "org.junit.jupiter:junit-jupiter:${rootProject.junitVersion}"
+        testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    }
+
+    tasks.withType(ProcessResources).configureEach {
+        filteringCharset = 'UTF-8'
+        filesMatching(['plugin.yml', 'bungee.yml']) {
+            expand(project: [version: project.version, groupId: project.group])
+        }
+    }
+
+    afterEvaluate {
+        publishing {
+            publications {
+                mavenJava(MavenPublication) {
+                    artifactId = [
+                            core: 'AdvancedBan-Core',
+                            bukkit: 'AdvancedBan-Bukkit',
+                            bungee: 'AdvancedBan-Bungee',
+                            velocity: 'AdvancedBan-Velocity',
+                            bundle: 'AdvancedBan-Bundle'
+                    ][project.name]
+                    from components.java
+                }
+            }
+            repositories {
+                maven {
+                    name = 'GitHubPackages'
+                    url = uri('https://maven.pkg.github.com/noasaba/AdvancedBanNeo')
+                    credentials {
+                        username = System.getenv('GITHUB_ACTOR') ?: System.getenv('USERNAME')
+                        password = System.getenv('GITHUB_TOKEN') ?: System.getenv('GITHUB_PACKAGES_TOKEN')
+                    }
+                }
+            }
+        }
+    }
+}

@@ -19,6 +19,7 @@ class CommandCompatibilityTest {
     @Test
     void commandSurfaceMatchesAdvancedBan230() {
         List<String> actual = Arrays.stream(Command.values())
+                .filter(command -> command != Command.IP_GROUP && command != Command.IP_GROUP_BAN)
                 .map(command -> command.name() + "|"
                         + String.join(",", command.getNames()) + "|"
                         + String.valueOf(command.getPermission()) + "|"
@@ -54,6 +55,20 @@ class CommandCompatibilityTest {
         for (String alias : Arrays.asList("ipban", "banip", "ban-ip", "tempipban", "tipban")) {
             assertTrue(Command.getByName(alias) != null, alias + " must remain registered");
         }
+    }
+
+    @Test
+    void ipGroupCommandsAreAdditiveAndHaveSeparatePermissions() {
+        assertEquals("ipgroup", Command.IP_GROUP.getNames()[0]);
+        assertEquals("ipgroupban", Command.IP_GROUP_BAN.getNames()[0]);
+        assertEquals("ab.ipgroup.ban", Command.IP_GROUP_BAN.getPermission());
+        assertTrue(Command.IP_GROUP.validateArguments(args("Player")));
+        assertTrue(Command.IP_GROUP.validateArguments(args("import")));
+        assertTrue(Command.IP_GROUP.validateArguments(args("Player", "2")));
+        assertFalse(Command.IP_GROUP.validateArguments(args("Player", "zero")));
+        assertTrue(Command.IP_GROUP_BAN.validateArguments(args("Player", "group ban")));
+        assertTrue(Command.IP_GROUP_BAN.validateArguments(args("confirm", "A1B2C3D4")));
+        assertFalse(Command.IP_GROUP_BAN.validateArguments(args("confirm", "bad-token")));
     }
 
     @Test
@@ -96,6 +111,10 @@ class CommandCompatibilityTest {
         invalid.put(Command.CHECK, args());
         valid.put(Command.SYSTEM_PREFERENCES, args("Player", "ignored"));
         valid.put(Command.ADVANCED_BAN, args("unknown", "ignored"));
+        valid.put(Command.IP_GROUP, args("Player"));
+        valid.put(Command.IP_GROUP_BAN, args("Player", "reason"));
+        invalid.put(Command.IP_GROUP, args("Player", "zero"));
+        invalid.put(Command.IP_GROUP_BAN, args("confirm", "bad"));
 
         assertEquals(Command.values().length, valid.size(), "Every command needs a golden validation example");
         valid.forEach((command, args) -> assertTrue(command.validateArguments(args),

@@ -108,6 +108,15 @@ public interface MethodInterface {
 
     boolean isBungee();
 
+    /** Stable, operator-configurable identifier attached to IP history observations. */
+    default String getIpHistoryServerId() {
+        return getString(getConfig(), "IPHistory.ServerID", "default");
+    }
+
+    default String getIpHistorySource() {
+        return isBungee() ? "Proxy" : "Paper";
+    }
+
     String clearFormatting(String text);
 
     /**

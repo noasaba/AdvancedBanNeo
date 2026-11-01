@@ -13,6 +13,11 @@ import java.util.List;
  */
 public class MessageManager {
 
+    /** Sends a literal, already-formatted message without looking it up as a message key. */
+    public static void sendMessage(Object receiver, String message) {
+        Universal.get().getMethods().sendMessage(receiver, message);
+    }
+
     private static MethodInterface mi() {
     	return Universal.get().getMethods();
     }

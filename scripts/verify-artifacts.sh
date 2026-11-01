@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-legacy_jar=$(find bundle/target -maxdepth 1 -type f -name 'AdvancedBan-Neo-*.jar' ! -name 'original-*' | head -n 1)
-velocity_jar=$(find velocity/target -maxdepth 1 -type f -name 'AdvancedBan-Neo-Velocity-*.jar' ! -name 'original-*' | head -n 1)
+legacy_jar=$(find bundle/build/libs -maxdepth 1 -type f -name 'AdvancedBan-Neo-*.jar' ! -name '*-plain.jar' | head -n 1)
+velocity_jar=$(find velocity/build/libs -maxdepth 1 -type f -name 'AdvancedBan-Neo-Velocity-*.jar' ! -name '*-plain.jar' | head -n 1)
 if [[ -z ${legacy_jar:-} || -z ${velocity_jar:-} ]]; then
   echo 'AdvancedBan Neo artifacts were not found' >&2
   exit 1

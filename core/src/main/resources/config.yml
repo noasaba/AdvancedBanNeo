@@ -7,6 +7,36 @@
 # If set to false all bans will be saved locally in a HSQLDB-Database
 UseMySQL: false
 
+# IP history is used only for administrator-requested related-account searches.
+# Set a unique ServerID for each Paper server or Velocity proxy.
+IPHistory:
+  Enabled: true
+  ServerID: default
+  # 0 keeps all history. A positive value removes older records during startup.
+  RetentionDays: 0
+  # 0 searches all history. Otherwise, only records seen within this many days are considered.
+  SearchDays: 0
+  # Follow shared-IP relationships transitively. False limits search to direct matches.
+  ChainSearch: true
+  # Search stops and reports an incomplete result when this many accounts are reached.
+  MaxAccounts: 1000
+  # Disable group-ban preview/confirmation without affecting ordinary ban commands.
+  GroupBanEnabled: true
+  # Confirmation token lifetime in seconds (clamped to 10..600).
+  ConfirmTtlSeconds: 120
+  # Record search/import/group-ban activity in the plugin log.
+  AuditLog: true
+  # Optional GeoIP enrichment sends player IPs to ipinfo.io. Disabled by default.
+  GeoLookup:
+    Enabled: false
+  # Copy the old database here. /ipgroup import check snapshots and validates it before import.
+  LegacyDatabase: import/iplistener.db
+  Import:
+    # Rows read in each background batch. Progress is persisted after every batch.
+    BatchSize: 1000
+    # Kept snapshots make a checked source immutable and safe to resume after restart.
+    SnapshotDirectory: import/snapshots
+
 MySQL:
   IP: localhost
   DB-Name: database-name

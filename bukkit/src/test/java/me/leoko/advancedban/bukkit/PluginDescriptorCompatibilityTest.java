@@ -31,7 +31,8 @@ class PluginDescriptorCompatibilityTest {
         assertEquals(new HashSet<>(Arrays.asList(
                 "AdvancedBan", "ban", "tempban", "ipban", "tempipban", "kick", "warn", "note",
                 "tempwarn", "mute", "tempmute", "banlist", "history", "warns", "notes", "check",
-                "systemPrefs", "unwarn", "unnote", "unpunish", "unban", "unmute", "change-reason"
+                "systemPrefs", "unwarn", "unnote", "unpunish", "unban", "unmute", "change-reason",
+                "ipgroup", "ipgroupban"
         )), commands.getKeys(false));
 
         assertEquals(Arrays.asList("banip", "ban-ip"), commands.getStringList("ipban.aliases"));

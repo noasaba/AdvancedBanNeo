@@ -26,6 +26,9 @@ class AdvancedBan230DifferentialCommandTest {
     void validationMatchesAdvancedBan230ForFullBoundaryCorpus() {
         List<String> allowedHardening = new ArrayList<>();
         for (Command command : Command.values()) {
+            if (command == Command.IP_GROUP || command == Command.IP_GROUP_BAN) {
+                continue;
+            }
             Pattern legacy = LEGACY.get(command);
             assertTrue(legacy != null, "Missing 2.3.0 validator for " + command);
             for (String[] arguments : corpus(command)) {

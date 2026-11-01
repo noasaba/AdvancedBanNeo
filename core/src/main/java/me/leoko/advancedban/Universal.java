@@ -95,6 +95,7 @@ public class Universal {
         mi.setupMetrics();
         if (runtimeRole.isAuthority()) {
             PunishmentManager.get().setup();
+            IpHistoryManager.get().setup();
         }
 
         for (Command command : Command.values()) {
@@ -137,6 +138,7 @@ public class Universal {
      * Shutdown.
      */
     public void shutdown() {
+        IpHistoryManager.get().shutdown();
         if (runtimeRole.isAuthority()) {
             DatabaseManager.get().shutdown();
         }
@@ -383,6 +385,7 @@ public class Universal {
         Punishment pt = interimData.getBan();
 
         if (pt == null) {
+            IpHistoryManager.get().recordLogin(platformName, uuid, ip, trustedLoginUuid);
             if (!runtimeRole.isAgent()) {
                 interimData.accept();
             }

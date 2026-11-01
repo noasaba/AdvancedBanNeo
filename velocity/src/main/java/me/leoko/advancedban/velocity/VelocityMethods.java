@@ -162,6 +162,11 @@ public final class VelocityMethods implements MethodInterface {
     }
 
     @Override
+    public String getIpHistorySource() {
+        return "Velocity";
+    }
+
+    @Override
     public String clearFormatting(String text) {
         return PlainTextComponentSerializer.plainText().serialize(LEGACY.deserialize(text));
     }

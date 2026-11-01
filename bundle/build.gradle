@@ -1,0 +1,29 @@
+apply plugin: 'com.gradleup.shadow'
+
+dependencies {
+    runtimeOnly project(':bukkit')
+    runtimeOnly project(':bungee')
+}
+
+tasks.named('jar') {
+    archiveBaseName = 'AdvancedBan-Neo'
+    archiveClassifier = 'plain'
+}
+
+tasks.named('shadowJar') {
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    filesMatching('META-INF/services/**') { duplicatesStrategy = DuplicatesStrategy.INCLUDE }
+    archiveBaseName = 'AdvancedBan-Neo'
+    archiveClassifier = ''
+    archiveVersion = "${project.version}-${rootProject.buildLabel}"
+    relocate 'org.apache.commons', 'me.leoko.advancedban.shaded.org.apache.commons'
+    relocate 'org.slf4j', 'me.leoko.advancedban.shaded.org.slf4j'
+    relocate 'com.zaxxer.hikari', 'me.leoko.advancedban.shaded.com.zaxxer.hikari'
+    relocate 'org.hsqldb', 'me.leoko.advancedban.shaded.org.hsqldb'
+    relocate 'org.bstats', 'me.leoko.advancedban.shaded.org.bstats'
+    mergeServiceFiles()
+}
+
+tasks.named('build') {
+    dependsOn tasks.named('shadowJar')
+}

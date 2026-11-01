@@ -57,3 +57,7 @@ commands:
     description: Unmute a user
   change-reason:
     description: Change the reason of an existing punishment
+  ipgroup:
+    description: Find accounts connected through shared IP history
+  ipgroupban:
+    description: Preview and confirm a related-account ban

@@ -8,6 +8,7 @@ import me.leoko.advancedban.manager.PunishmentManager;
 import me.leoko.advancedban.manager.TimeManager;
 import me.leoko.advancedban.manager.UUIDManager;
 import me.leoko.advancedban.utils.commands.ListProcessor;
+import me.leoko.advancedban.utils.commands.IpGroupCommandProcessor;
 import me.leoko.advancedban.utils.commands.PunishmentProcessor;
 import me.leoko.advancedban.utils.commands.RevokeByIdProcessor;
 import me.leoko.advancedban.utils.commands.RevokeProcessor;
@@ -425,6 +426,43 @@ public enum Command {
             "Check.Usage",
             "check"),
 
+    IP_GROUP(null,
+            Command::validateIpGroupArguments,
+            new CleanTabCompleter((user, args) -> {
+                if (args.length == 1) {
+                    return list(CleanTabCompleter.PLAYER_PLACEHOLDER, "import");
+                }
+                if (args.length == 2 && "import".equalsIgnoreCase(args[0])) {
+                    return list("check", "start", "status", "pause", "resume", "cancel", "report");
+                }
+                return list();
+            }),
+            input -> {
+                String[] args = input.getArgs();
+                boolean allowed = args.length > 0 && "import".equalsIgnoreCase(args[0])
+                        ? Universal.get().hasPerms(input.getSender(), "ab.ipgroup.import")
+                        : Universal.get().hasPerms(input.getSender(), "ab.ipgroup.view");
+                if (!allowed) {
+                    MessageManager.sendMessage(input.getSender(), "General.NoPerms", true);
+                    return;
+                }
+                IpGroupCommandProcessor.search(input);
+            },
+            null,
+            "ipgroup"),
+
+    IP_GROUP_BAN("ab.ipgroup.ban",
+            Command::validateIpGroupBanArguments,
+            new CleanTabCompleter((user, args) -> {
+                if (args.length == 1) {
+                    return list(CleanTabCompleter.PLAYER_PLACEHOLDER, "confirm");
+                }
+                return list();
+            }),
+            IpGroupCommandProcessor::ban,
+            null,
+            "ipgroupban"),
+
     SYSTEM_PREFERENCES("ab.systemprefs",
             ".*",
             null,
@@ -566,6 +604,37 @@ public enum Command {
             return true;
         }
         return duration.matches("[1-9][0-9]*(?:mo|[wdhms])") && TimeManager.toMilliSec(duration) > 0;
+    }
+
+    private static boolean validateIpGroupArguments(String[] args) {
+        if (args.length == 1) {
+            return !args[0].isEmpty();
+        }
+        if (args.length == 2 && "import".equalsIgnoreCase(args[0])) {
+            return isIpGroupImportAction(args[1]);
+        }
+        if (args.length == 2 && !args[0].isEmpty()) {
+            try {
+                return Integer.parseInt(args[1]) > 0;
+            } catch (NumberFormatException ignored) {
+                return false;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isIpGroupImportAction(String action) {
+        return "check".equalsIgnoreCase(action) || "start".equalsIgnoreCase(action)
+                || "status".equalsIgnoreCase(action) || "pause".equalsIgnoreCase(action)
+                || "resume".equalsIgnoreCase(action) || "cancel".equalsIgnoreCase(action)
+                || "report".equalsIgnoreCase(action);
+    }
+
+    private static boolean validateIpGroupBanArguments(String[] args) {
+        return args.length >= 2 && args[0] != null && !args[0].isEmpty()
+                && ("confirm".equalsIgnoreCase(args[0])
+                ? args.length == 2 && args[1].matches("(?i)[0-9a-f]{8}")
+                : String.join(" ", args).length() <= 320);
     }
 
     Command(String permission, Predicate<String[]> syntaxValidator,

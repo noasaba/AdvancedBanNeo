@@ -8,6 +8,9 @@ jobs:
   build:
 
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
 
     steps:
     - uses: actions/checkout@v5
@@ -17,35 +20,28 @@ jobs:
       with:
         distribution: temurin
         java-version: '25'
-        cache: maven
-        server-id: github
-        settings-path: ${{ github.workspace }}
+        cache: gradle
 
-    - name: Build with Maven
+    - name: Build with Gradle
       run: |
-        mvn -B clean install --file pom.xml
+        bash gradlew --no-daemon clean build shadowJar javadoc publish
         bash scripts/verify-artifacts.sh
         mkdir artifact
-        mv bundle/target/Adv*.jar artifact/
-        mv velocity/target/Adv*.jar artifact/
+        find bundle/build/libs -maxdepth 1 -type f -name 'AdvancedBan-Neo-*.jar' ! -name '*-plain.jar' -exec cp {} artifact/ \;
+        find velocity/build/libs -maxdepth 1 -type f -name 'AdvancedBan-Neo-Velocity-*.jar' ! -name '*-plain.jar' -exec cp {} artifact/ \;
+      env:
+        GITHUB_ACTOR: ${{ github.actor }}
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
     - name: Upload artifacts
       uses: actions/upload-artifact@v4
       with:
         name: AdvancedBan-Neo
         path: artifact
-      
-    - name: Generate javadocs
-      run: mvn -B javadoc:javadoc --file pom.xml
 
     - name: Deploy to GitHub Pages
       uses: crazy-max/ghaction-github-pages@v1.3.0
       with:
-        build_dir: core/target/site/apidocs
+        build_dir: core/build/docs/javadoc
       env:
         GITHUB_PAT: ${{ secrets.GITHUB_PAT }}
-
-    - name: Publish to GitHub Packages Apache Maven
-      run: mvn deploy -s $GITHUB_WORKSPACE/settings.xml
-      env:
-        GITHUB_TOKEN: ${{ github.token }}

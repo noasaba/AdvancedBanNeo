@@ -42,6 +42,9 @@ public final class PermissionManifest {
         addWithAllAncestors(permissions, "ab.check.ip");
         addWithAllAncestors(permissions, "ab.reload");
         addWithAllAncestors(permissions, "ab.help");
+        addWithAllAncestors(permissions, "ab.ipgroup.view");
+        addWithAllAncestors(permissions, "ab.ipgroup.ban");
+        addWithAllAncestors(permissions, "ab.ipgroup.import");
 
         for (PunishmentType type : PunishmentType.values()) {
             addWithAllAncestors(permissions, "ab.notify." + type.getName());

@@ -1,0 +1,10 @@
+dependencies {
+    compileOnly 'net.md-5:bungeecord-api:26.1-R0.1-SNAPSHOT'
+    compileOnly 'net.luckperms:api:5.2'
+    compileOnly 'com.imaginarycode.minecraft:RedisBungee:0.3.6-SNAPSHOT'
+    implementation 'org.bstats:bstats-bungeecord:1.5'
+    implementation project(':core')
+    testImplementation 'net.md-5:bungeecord-api:26.1-R0.1-SNAPSHOT'
+    testImplementation 'net.luckperms:api:5.2'
+    testImplementation 'com.imaginarycode.minecraft:RedisBungee:0.3.6-SNAPSHOT'
+}

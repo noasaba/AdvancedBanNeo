@@ -1,6 +1,8 @@
 package me.leoko.advancedban;
 
 import java.io.File;
+import java.sql.Connection;
+import java.sql.DriverManager;
 import java.lang.reflect.Field;
 import java.util.Arrays;
 import java.util.Collections;
@@ -16,12 +18,17 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import me.leoko.advancedban.manager.DatabaseManager;
+import me.leoko.advancedban.manager.IpHistoryEntry;
+import me.leoko.advancedban.manager.IpHistoryManager;
+import me.leoko.advancedban.manager.IpHistoryImportJob;
+import me.leoko.advancedban.manager.LegacyIpHistoryImporter;
 import me.leoko.advancedban.manager.PunishmentManager;
 import me.leoko.advancedban.manager.TimeManager;
 import me.leoko.advancedban.utils.Command;
 import me.leoko.advancedban.utils.InterimData;
 import me.leoko.advancedban.utils.Punishment;
 import me.leoko.advancedban.utils.PunishmentType;
+import me.leoko.advancedban.manager.UUIDManager;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -48,6 +55,114 @@ public class DatabaseTest {
     public void shouldAutomaticallyDetectDatabaseType(){
         assertFalse(DatabaseManager.get().isUseMySQL());
         assertTrue(DatabaseManager.get().isConnectionValid());
+    }
+
+    @Test
+    public void ipHistoryUpsertsAndSearchesTransitiveChains() {
+        DatabaseManager database = DatabaseManager.get();
+        String[] names = {"ip-a", "ip-b", "ip-c", "ip-d"};
+        String[] uuids = {"000000000000000000000000000000a1", "000000000000000000000000000000b2",
+                "000000000000000000000000000000c3", "000000000000000000000000000000d4"};
+        String[] ips = {"198.51.100.41", "198.51.100.42", "198.51.100.43"};
+        for (int i = 0; i < names.length; i++) {
+            UUIDManager.get().supplyKnownUUID(names[i], UUIDManager.get().fromString(uuids[i]));
+        }
+        try {
+            long now = System.currentTimeMillis();
+            assertTrue(database.recordIpHistory(ipEntry(uuids[0], names[0], ips[0], now)));
+            assertTrue(database.recordIpHistory(ipEntry(uuids[1], names[1], ips[0], now)));
+            assertTrue(database.recordIpHistory(ipEntry(uuids[1], names[1], ips[1], now)));
+            assertTrue(database.recordIpHistory(ipEntry(uuids[2], names[2], ips[1], now)));
+            assertTrue(database.recordIpHistory(ipEntry(uuids[2], names[2], ips[2], now)));
+            assertTrue(database.recordIpHistory(ipEntry(uuids[3], names[3], ips[2], now)));
+            assertTrue(database.recordIpHistory(ipEntry(uuids[0], names[0], ips[0], now + 1L)));
+
+            List<IpHistoryEntry> repeated = database.getIpHistoryBySubject("uuid:" + uuids[0], 0L);
+            assertEquals(2L, repeated.get(0).getLoginCount());
+
+            IpHistoryManager.SearchResult result = IpHistoryManager.get().search(names[0]);
+            assertNull(result.getError());
+            assertFalse(result.isTruncated());
+            assertEquals(4, result.getAccounts().size(), "A→B→C→D must be traversed transitively");
+            assertEquals(4, result.getPath("uuid:" + uuids[3]).size());
+        } finally {
+            for (String uuid : uuids) {
+                database.deleteIpHistoryBySubject("uuid:" + uuid);
+            }
+        }
+    }
+
+    @Test
+    public void searchWithoutHistoryDoesNotProduceBanCandidates() {
+        UUIDManager.get().supplyKnownUUID("empty-ip-user",
+                UUIDManager.get().fromString("000000000000000000000000000000ee"));
+        IpHistoryManager.SearchResult result = IpHistoryManager.get().search("empty-ip-user");
+        assertNotNull(result.getError());
+        assertTrue(result.getAccounts().isEmpty());
+    }
+
+    @Test
+    public void legacyIpListenerImportIsReadOnlyAndIdempotent() throws Exception {
+        File importDirectory = new File(dataFolder, "import");
+        assertTrue(importDirectory.mkdirs() || importDirectory.isDirectory());
+        File legacyFile = new File(importDirectory, "iplistener.db");
+        Class.forName("org.sqlite.JDBC");
+        try (Connection connection = DriverManager.getConnection("jdbc:sqlite:" + legacyFile);
+             java.sql.Statement statement = connection.createStatement()) {
+            statement.execute("CREATE TABLE user_logs (username TEXT, login_time TEXT, ip_address TEXT,"
+                    + " city TEXT, region TEXT, country TEXT, loc TEXT, org TEXT, postal TEXT, timezone TEXT)");
+            statement.execute("INSERT INTO user_logs VALUES ('LegacyPlayer', '2026-01-02T03:04:05Z',"
+                    + "'203.0.113.89', 'Tokyo', 'Tokyo', 'JP', '35.6,139.6', 'Example ISP', '100-0001', 'Asia/Tokyo')");
+        }
+
+        LegacyIpHistoryImporter importer = LegacyIpHistoryImporter.get();
+        assertTrue(importer.check());
+        IpHistoryImportJob checked = awaitImportStatus("CHECKED");
+        assertEquals(1L, checked.getTotalRows());
+        assertTrue(importer.start());
+        IpHistoryImportJob first = awaitImportStatus("COMPLETE");
+        try {
+            assertEquals(1L, first.getInsertCount());
+            assertEquals(1L, first.getUnresolvedCount());
+            assertTrue(legacyFile.length() > 0L, "the source database must remain intact");
+            List<IpHistoryEntry> imported = DatabaseManager.get()
+                    .getIpHistoryBySubject("legacy:legacyplayer", 0L);
+            assertEquals(1, imported.size());
+            assertEquals("203.0.113.89", imported.get(0).getIpAddress());
+            assertEquals("Legacy", imported.get(0).getSource());
+            assertEquals("Tokyo", imported.get(0).getCity());
+            List<IpHistoryEntry> importedRows = DatabaseManager.get()
+                    .getImportedIpHistoryByName("LegacyPlayer", 0, 10);
+            assertEquals(1, importedRows.size());
+            assertEquals("2026-01-02T03:04:05Z", importedRows.get(0).getSourceTime(),
+                    "the original iplistener timestamp representation must be retained");
+
+            assertTrue(importer.check());
+            awaitImportStatus("CHECKED");
+            assertTrue(importer.start());
+            IpHistoryImportJob second = awaitImportStatus("COMPLETE");
+            assertEquals(1L, second.getSkipCount(), "repeat import must be idempotent");
+        } finally {
+            DatabaseManager.get().deleteIpHistoryBySubject("legacy:legacyplayer");
+        }
+    }
+
+    private static IpHistoryImportJob awaitImportStatus(String expected) throws InterruptedException {
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
+        IpHistoryImportJob job;
+        do {
+            job = LegacyIpHistoryImporter.get().status();
+            if (job != null && expected.equals(job.getStatus())) return job;
+            Thread.sleep(20L);
+        } while (System.nanoTime() < deadline);
+        assertNotNull(job, "import job should be persisted");
+        assertEquals(expected, job.getStatus(), "import should reach requested terminal status");
+        return job;
+    }
+
+    private static IpHistoryEntry ipEntry(String uuid, String name, String ip, long time) {
+        return new IpHistoryEntry("uuid:" + uuid, uuid, name, ip, time, time, 1L,
+                "test", "Paper", null, null, null, null, null, null, null);
     }
 
     @Test
