@@ -235,6 +235,16 @@ public class DatabaseManager {
     public PunishmentCreationResult createPunishmentIfAbsent(boolean kick, String target,
                                                               PunishmentType type, long now,
                                                               Object... parameters) {
+        return createPunishmentIfAbsent(kick, target, null, type, now, parameters);
+    }
+
+    /**
+     * Checks and creates a command-level account BAN/MUTE while also checking
+     * a pre-UUID player-name key left by older AdvancedBan versions.
+     */
+    public PunishmentCreationResult createPunishmentIfAbsent(boolean kick, String target,
+                                                              String legacyTarget, PunishmentType type, long now,
+                                                              Object... parameters) {
         HikariDataSource activeDataSource = dataSource;
         if (!authorityAccessAllowed() || activeDataSource == null || target == null || type == null) {
             return PunishmentCreationResult.failed();
@@ -262,7 +272,7 @@ public class DatabaseManager {
 
                 connection.setAutoCommit(false);
                 try {
-                    if (hasActivePunishment(connection, target, type.getBasic(), now)) {
+                    if (hasActivePunishment(connection, target, legacyTarget, type.getBasic(), now)) {
                         connection.rollback();
                         return PunishmentCreationResult.alreadyActive();
                     }
@@ -332,18 +342,25 @@ public class DatabaseManager {
         return punishmentId;
     }
 
-    private boolean hasActivePunishment(Connection connection, String target,
+    private boolean hasActivePunishment(Connection connection, String target, String legacyTarget,
                                         PunishmentType type, long now) throws SQLException {
         String types = type == PunishmentType.BAN
                 ? "('BAN','TEMP_BAN','IP_BAN','TEMP_IP_BAN')"
                 : "('MUTE','TEMP_MUTE')";
         String table = useMySQL ? "`Punishments`" : "Punishments";
+        boolean hasLegacyTarget = legacyTarget != null && !legacyTarget.equals(target);
         String query = "SELECT id FROM " + table
-                + " WHERE uuid = ? AND punishmentType IN " + types
+                + (hasLegacyTarget ? " WHERE (uuid = ? OR uuid = ?)" : " WHERE uuid = ?")
+                + " AND punishmentType IN " + types
                 + " AND (end = -1 OR end > ?)";
         try (PreparedStatement statement = connection.prepareStatement(query)) {
             statement.setString(1, target);
-            statement.setLong(2, now);
+            if (hasLegacyTarget) {
+                statement.setString(2, legacyTarget);
+                statement.setLong(3, now);
+            } else {
+                statement.setLong(2, now);
+            }
             try (ResultSet result = statement.executeQuery()) {
                 return result.next();
             }

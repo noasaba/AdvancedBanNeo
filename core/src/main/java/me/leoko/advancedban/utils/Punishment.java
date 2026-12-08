@@ -15,6 +15,7 @@ import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Arrays;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
@@ -163,8 +164,14 @@ public class Punishment {
         }
 
         this.silent = silent;
+        String legacyTarget = getType().isIpOrientated() || getName() == null
+                ? null
+                : getName().toLowerCase(Locale.ROOT);
+        if (legacyTarget != null && legacyTarget.equals(getUuid())) {
+            legacyTarget = null;
+        }
         DatabaseManager.PunishmentCreationResult result = DatabaseManager.get().createPunishmentIfAbsent(
-                getType() == PunishmentType.KICK, getUuid(), basicType, TimeManager.getTime(),
+                getType() == PunishmentType.KICK, getUuid(), legacyTarget, basicType, TimeManager.getTime(),
                 getName(), getUuid(), getReason(), getOperator(), getType().name(),
                 getStart(), getEnd(), getCalculation());
         if (result.getStatus() == DatabaseManager.PunishmentCreationResult.Status.CREATED) {

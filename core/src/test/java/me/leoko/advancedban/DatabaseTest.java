@@ -119,6 +119,28 @@ public class DatabaseTest {
     }
 
     @Test
+    public void commandMuteDoesNotDuplicateAnActiveLegacyNamePunishment() {
+        String name = ".LegacyMuted";
+        String targetUuid = "00000000000000000000000000000902";
+        String legacyNameKey = name.toLowerCase(java.util.Locale.ROOT);
+        Punishment legacyMute = new Punishment(name, legacyNameKey, "legacy mute", "JUnit5",
+                PunishmentType.MUTE, TimeManager.getTime(), -1, null, -1);
+        assertTrue(legacyMute.createChecked(true));
+
+        DatabaseManager.PunishmentCreationResult result = Punishment.createCommandChecked(
+                name, targetUuid, "duplicate attempt", "JUnit5", PunishmentType.MUTE,
+                -1L, null, true);
+
+        assertEquals(DatabaseManager.PunishmentCreationResult.Status.ALREADY_ACTIVE, result.getStatus());
+        List<Punishment> accountMutes = PunishmentManager.get().getAccountPunishments(
+                targetUuid, name, PunishmentType.MUTE, true);
+        assertEquals(1, accountMutes.size(), "the legacy mute must remain the only active account mute");
+        assertEquals(legacyNameKey, accountMutes.get(0).getUuid());
+        assertTrue(PunishmentManager.get().getPunishments(targetUuid, PunishmentType.MUTE, true).isEmpty(),
+                "a duplicate UUID-keyed mute must not be persisted");
+    }
+
+    @Test
     public void failedUpdatesDoNotMutatePunishmentOrCache() throws Exception {
         DatabaseManager manager = DatabaseManager.get();
         Field dataSource = DatabaseManager.class.getDeclaredField("dataSource");
