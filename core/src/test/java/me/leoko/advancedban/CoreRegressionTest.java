@@ -309,6 +309,20 @@ class CoreRegressionTest {
         assertNull(Universal.get().callConnection("IPv6Audit", expanded));
     }
 
+    @Test
+    @Order(14)
+    void emptyBanLayoutStillRejectsLoginWithAFallbackMessage() {
+        String target = "empty-layout-ban";
+        methods.setStringList("Ban.Layout", java.util.Collections.emptyList());
+        Punishment ban = new Punishment(target, target, "empty layout regression", "operator",
+                PunishmentType.BAN, TimeManager.getTime(), -1L, null, -1);
+        assertTrue(ban.createChecked(true));
+
+        assertEquals("§cYou are banned.", Universal.get().callConnection(target, "192.0.2.44"));
+        assertTrue(PunishmentManager.get().isBanned(target), "empty presentation must not bypass the ban");
+        assertTrue(ban.deleteChecked(null, false, true));
+    }
+
     @AfterAll
     static void shutdownUniversal() {
         Universal.get().shutdown();
