@@ -350,13 +350,7 @@ public class BukkitMethods implements MethodInterface {
         if (cmd == null || cmd.length() < 2) {
             return false;
         }
-        Punishment pnt;
-        if (Universal.get().isMuteCommand(cmd.substring(1))
-                && (pnt = findRuntimeMute(player)) != null) {
-            pnt.getLayout().forEach(str -> sendMessage(player, str));
-            return true;
-        }
-        return false;
+        return Universal.get().isMuteCommand(cmd.substring(1)) && callChat(player);
     }
 
     private Punishment findRuntimeMute(Object player) {

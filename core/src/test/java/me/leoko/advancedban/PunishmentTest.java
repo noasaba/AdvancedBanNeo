@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -99,6 +100,17 @@ public class PunishmentTest {
                 "Command not in the mute commands list, but similar to a command in the list, should not be blocked");
     }
     
+    @Test
+    public void shouldMuteAllPrivateChatAliasesWithAnExistingCommandList() {
+        Universal universal = Universal.get();
+        List<String> oldMuteCommands = Collections.singletonList("tell");
+        for (String alias : Arrays.asList("tell", "msg", "message", "m", "t", "reply", "r", "w", "whisper", "pm")) {
+            assertTrue(universal.isMuteCommand("lunachat:" + alias + " text", oldMuteCommands), alias);
+        }
+        assertFalse(universal.isMuteCommand("lc join global", oldMuteCommands));
+        assertFalse(universal.isMuteCommand("lc locale ja", oldMuteCommands));
+    }
+
     @Test
     public void shouldBlockCommandsStartingWithMuteCommandWords() {
         Universal universal = Universal.get();
