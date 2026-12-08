@@ -3,6 +3,7 @@ package me.leoko.advancedban.utils.commands;
 import me.leoko.advancedban.MethodInterface;
 import me.leoko.advancedban.Universal;
 import me.leoko.advancedban.manager.MessageManager;
+import me.leoko.advancedban.manager.UUIDManager;
 import me.leoko.advancedban.utils.Command;
 import me.leoko.advancedban.utils.Punishment;
 
@@ -10,18 +11,24 @@ import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Iterator;
 import java.util.List;
+import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
-import static me.leoko.advancedban.utils.CommandUtils.processName;
+import static me.leoko.advancedban.utils.CommandUtils.normalizeIpLiteral;
 
 public class ListProcessor implements Consumer<Command.CommandInput> {
-    private Function<String, List<Punishment>> listSupplier;
-    private String config;
-    private boolean history;
-    private boolean hasTarget;
+    private final BiFunction<String, String, List<Punishment>> listSupplier;
+    private final String config;
+    private final boolean history;
+    private final boolean hasTarget;
 
     public ListProcessor(Function<String, List<Punishment>> listSupplier, String config, boolean history, boolean hasTarget) {
+        this((target, name) -> listSupplier.apply(target), config, history, hasTarget);
+    }
+
+    public ListProcessor(BiFunction<String, String, List<Punishment>> listSupplier,
+                         String config, boolean history, boolean hasTarget) {
         this.listSupplier = listSupplier;
         this.config = config;
         this.history = history;
@@ -32,20 +39,23 @@ public class ListProcessor implements Consumer<Command.CommandInput> {
     public void accept(Command.CommandInput input) {
         String target = null;
         String name = "invalid";
+        String accountName = null;
         if (hasTarget) {
-            target = input.getPrimary();
-            name = target;
-            if (!target.matches("^(?:[0-9]{1,3}\\.){3}[0-9]{1,3}$")) {
-                target = processName(input);
-                if (target == null)
+            name = input.getPrimary();
+            input.next();
+            target = normalizeIpLiteral(name);
+            if (target == null) {
+                accountName = name;
+                target = UUIDManager.get().getUUID(name);
+                if (target == null && !history) {
+                    MessageManager.sendMessage(input.getSender(), "General.FailedFetch", true, "NAME", name);
                     return;
-            } else {
-                input.next();
+                }
             }
         }
 
         MethodInterface mi = Universal.get().getMethods();
-        final List<Punishment> punishments = listSupplier.apply(target);
+        final List<Punishment> punishments = listSupplier.apply(target, accountName);
         if (punishments.isEmpty()) {
             MessageManager.sendMessage(input.getSender(), config + ".NoEntries",
                     true, "NAME", name);

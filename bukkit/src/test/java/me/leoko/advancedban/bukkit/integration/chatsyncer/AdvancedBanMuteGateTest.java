@@ -7,6 +7,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class AdvancedBanMuteGateTest {
 
@@ -21,14 +22,14 @@ class AdvancedBanMuteGateTest {
     }
 
     @Test
-    void readyAgentUsesDashlessUuidAndAllowsWhenRuntimeMuteIsAbsent() {
+    void readyAgentUsesPlayerIdAndAllowsWhenRuntimeMuteIsAbsent() {
         UUID playerId = UUID.randomUUID();
         FakeRuntime runtime = new FakeRuntime(true, true);
         MuteGate.Decision decision = new AdvancedBanMuteGate(runtime).evaluate(playerId);
 
         assertTrue(decision.isAllowed());
         assertTrue(runtime.lookupCalled);
-        assertTrue(runtime.lastUuid.equals(playerId.toString().replace("-", "")));
+        assertEquals(playerId, runtime.lastUuid);
     }
 
     @Test
@@ -61,7 +62,7 @@ class AdvancedBanMuteGateTest {
             }
 
             @Override
-            public Punishment getRuntimeMute(String uuid) {
+            public Punishment getRuntimeMute(UUID playerId) {
                 throw new IllegalStateException("fixture failure");
             }
         };
@@ -74,7 +75,7 @@ class AdvancedBanMuteGateTest {
         private final boolean snapshotReady;
         private final boolean failClosed;
         private boolean lookupCalled;
-        private String lastUuid;
+        private UUID lastUuid;
 
         private FakeRuntime(boolean agent, boolean snapshotReady) {
             this(agent, snapshotReady, true);
@@ -102,9 +103,9 @@ class AdvancedBanMuteGateTest {
         }
 
         @Override
-        public Punishment getRuntimeMute(String uuid) {
+        public Punishment getRuntimeMute(UUID playerId) {
             lookupCalled = true;
-            lastUuid = uuid;
+            lastUuid = playerId;
             return null;
         }
     }

@@ -20,6 +20,7 @@ import org.apache.commons.lang3.ArrayUtils;
 import java.util.Calendar;
 import java.util.GregorianCalendar;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
@@ -249,16 +250,16 @@ public enum Command {
                     PunishmentType type = PunishmentType.valueOf(input.getPrimary().toUpperCase());
                     input.next();
 
-                    String target = input.getPrimary();
-                    if (!target.matches("^(?:[0-9]{1,3}\\.){3}[0-9]{1,3}$")) {
-                        target = processName(input);
-                        if (target == null)
-                            return;
-                    } else {
-                        input.next();
+                    String name = input.getPrimary();
+                    String target = normalizeIpLiteral(name);
+                    boolean ipTarget = target != null;
+                    if (!ipTarget) {
+                        target = UUIDManager.get().getUUID(name);
                     }
+                    input.next();
 
-                    punishment = getPunishment(target, type);
+                    punishment = PunishmentManager.get().getActivePunishment(
+                            target, ipTarget ? null : name, type.getBasic());
                 }
 
                 String reason = processReason(input);
@@ -298,7 +299,7 @@ public enum Command {
                     return list();
             }),
             new ListProcessor(
-                    target -> PunishmentManager.get().getPunishments(target, null, false),
+                    (target, name) -> PunishmentManager.get().getAccountPunishments(target, name, null, false),
                     "History", true, true),
             "History.Usage",
             "history"),
@@ -386,26 +387,31 @@ public enum Command {
             new BasicTabCompleter(CleanTabCompleter.PLAYER_PLACEHOLDER, "[Name]"),
             input -> {
                 String name = input.getPrimary();
+                String uuid = UUIDManager.get().getUUID(name);
+                String nameKey = name.toLowerCase(Locale.ROOT);
 
-                String uuid = processName(input);
-                if (uuid == null)
-                    return;
-
-                String ip = Universal.get().getIps().getOrDefault(name.toLowerCase(), "none cashed");
-                String loc = Universal.get().getMethods().getFromUrlJson("http://ip-api.com/json/" + ip, "country");
-                Punishment mute = PunishmentManager.get().getMute(uuid);
-                Punishment ban = PunishmentManager.get().getBan(uuid);
+                String knownIp = Universal.get().getIps().get(nameKey);
+                String ip = knownIp == null ? "none cashed" : knownIp;
+                String loc = knownIp == null ? null : Universal.get().getMethods()
+                        .getFromUrlJson("http://ip-api.com/json/" + knownIp, "country");
+                PunishmentManager manager = PunishmentManager.get();
+                Punishment mute = manager.getActivePunishment(uuid, name, PunishmentType.MUTE);
+                Punishment ban = manager.getActivePunishment(uuid, name, PunishmentType.BAN);
+                if (ban == null && knownIp != null) {
+                    ban = manager.getBan(knownIp);
+                }
 
                 String cached = MessageManager.getMessage("Check.Cached", false);
                 String notCached = MessageManager.getMessage("Check.NotCached", false);
 
-                boolean nameCached = PunishmentManager.get().isCached(name.toLowerCase());
+                boolean nameCached = PunishmentManager.get().isCached(nameKey);
                 boolean ipCached = PunishmentManager.get().isCached(ip);
                 boolean uuidCached = PunishmentManager.get().isCached(uuid);
 
                 Object sender = input.getSender();
                 MessageManager.sendMessage(sender, "Check.Header", true, "NAME", name, "CACHED", nameCached ? cached : notCached);
-                MessageManager.sendMessage(sender, "Check.UUID", false, "UUID", uuid, "CACHED", uuidCached ? cached : notCached);
+                MessageManager.sendMessage(sender, "Check.UUID", false, "UUID", uuid == null ? "unknown" : uuid,
+                        "CACHED", uuidCached ? cached : notCached);
                 if (Universal.get().hasPerms(sender, "ab.check.ip")) {
                     MessageManager.sendMessage(sender, "Check.IP", false, "IP", ip, "CACHED", ipCached ? cached : notCached);
                 }
@@ -418,9 +424,11 @@ public enum Command {
                 if (ban != null) {
                     MessageManager.sendMessage(sender, "Check.BanReason", false, "REASON", ban.getReason());
                 }
-                MessageManager.sendMessage(sender, "Check.Warn", false, "COUNT", PunishmentManager.get().getCurrentWarns(uuid) + "");
+                MessageManager.sendMessage(sender, "Check.Warn", false, "COUNT",
+                        manager.getCurrentWarns(uuid == null ? nameKey : uuid) + "");
 
-                MessageManager.sendMessage(sender, "Check.Note", false, "COUNT", PunishmentManager.get().getCurrentNotes(uuid) + "");
+                MessageManager.sendMessage(sender, "Check.Note", false, "COUNT",
+                        manager.getCurrentNotes(uuid == null ? nameKey : uuid) + "");
             },
             "Check.Usage",
             "check"),

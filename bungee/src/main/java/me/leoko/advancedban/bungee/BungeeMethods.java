@@ -18,6 +18,7 @@ import me.leoko.advancedban.manager.UUIDManager;
 import me.leoko.advancedban.utils.Permissionable;
 import me.leoko.advancedban.utils.FloodgateIdentity;
 import me.leoko.advancedban.utils.Punishment;
+import me.leoko.advancedban.utils.PunishmentType;
 import me.leoko.advancedban.utils.tabcompletion.TabCompleter;
 import net.md_5.bungee.api.ChatColor;
 import net.md_5.bungee.api.CommandSender;
@@ -303,7 +304,9 @@ public class BungeeMethods implements MethodInterface {
 
     @Override
     public boolean callChat(Object player) {
-        Punishment pnt = PunishmentManager.get().getMute(UUIDManager.get().getUUID(getName(player)));
+        String name = getName(player);
+        Punishment pnt = PunishmentManager.get().getActivePunishment(
+                UUIDManager.get().getUUID(name), name, PunishmentType.MUTE);
         if (pnt != null) {
             for (String str : pnt.getLayout()) {
                 sendMessage(player, str);
@@ -318,15 +321,7 @@ public class BungeeMethods implements MethodInterface {
         if (cmd == null || cmd.length() < 2) {
             return false;
         }
-        Punishment pnt;
-        if (Universal.get().isMuteCommand(cmd.substring(1))
-                && (pnt = PunishmentManager.get().getMute(UUIDManager.get().getUUID(getName(player)))) != null) {
-            for (String str : pnt.getLayout()) {
-                sendMessage(player, str);
-            }
-            return true;
-        }
-        return false;
+        return Universal.get().isMuteCommand(cmd.substring(1)) && callChat(player);
     }
 
     @Override

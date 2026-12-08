@@ -51,6 +51,8 @@ MuteCommands:
 - 'msg'
 - 'etell'
 - 'tell'
+- 'message'
+- 't'
 - 'er'
 - 'r'
 - 'reply'
