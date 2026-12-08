@@ -32,11 +32,15 @@ DefaultReason: "none"
 # You can check the server time with /systemPrefs
 TimeDiff: 0
 
-# Additional commands disabled for muted players. Private chat and reply aliases are always covered.
+# Additional commands disabled for muted players. Private chat aliases and the
+# built-in public speech commands (/me, /say, /teammsg, /tm, /tellraw) are always covered.
 # A player wouldn't be able to bypass with eg "/minecraft:me"
 MuteCommands:
 - 'me'
 - 'say'
+- 'teammsg'
+- 'tm'
+- 'tellraw'
 - 'action'
 - 'eaction'
 - 'describe'

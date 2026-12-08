@@ -112,6 +112,17 @@ public class PunishmentTest {
     }
 
     @Test
+    public void shouldAlwaysMuteBuiltInPublicSpeechCommandsWithAnExistingCommandList() {
+        Universal universal = Universal.get();
+        List<String> oldMuteCommands = Collections.singletonList("tell");
+        for (String command : Arrays.asList("me", "say", "teammsg", "tm", "tellraw")) {
+            assertTrue(universal.isMuteCommand("minecraft:" + command + " text", oldMuteCommands), command);
+        }
+        assertFalse(universal.isMuteCommand("lc join global", oldMuteCommands));
+        assertFalse(universal.isMuteCommand("lc locale ja", oldMuteCommands));
+    }
+
+    @Test
     public void shouldBlockCommandsStartingWithMuteCommandWords() {
         Universal universal = Universal.get();
         String muteCommand = "party msg";

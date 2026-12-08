@@ -126,9 +126,30 @@ problem. Set up a channel visible across A/B if ChatSyncer is installed.
 | Adapter missing on B / mismatched | Remove/disable Paper adapter on B or use an obsolete local version in the isolated network | Treat as failed deployment even if proxy looks healthy; local Agent logs warn where observable; never assert no-disconnect or no-leak acceptance |
 | Legacy client / Bukkit | Where supported, exercise a pre-signed client and standalone Bukkit fallback | Existing punishment enforcement continues without a new mandatory runtime dependency |
 
-For configured muted commands, also test `/msg` and each `MuteCommands` entry.
-Command coverage depends on the configured command list and ChatSyncer's PRIVATE
-gate; this change does not make every third-party messaging plugin compatible.
+## Muted speech commands and plugin integrations
+
+AdvancedBan always blocks player-issued private-message roots and aliases
+(`tell`, `msg`, `message`, `m`, `t`, `reply`, `r`, `w`, `whisper`, `pm`) and
+the built-in public speech commands `/me`, `/say`, `/teammsg` (alias `/tm`) and
+`/tellraw`. The mandatory built-in set applies even when an existing
+`MuteCommands` list predates these entries. The config list remains available
+for other command roots or subcommands such as `p msg`; those additions are
+matched case-insensitively and allow namespaced forms such as
+`plugin:command`.
+
+Channel join/switch and language-setting commands do not themselves deliver a
+message and remain usable unless an operator explicitly adds them to
+`MuteCommands`. For LunaChat, AdvancedBan supplies the mute decision through
+its Paper integration boundary; LunaChat is responsible for stopping its own
+normal chat, channel, tell/reply and public API deliveries when denied. Other
+plugins' commands and APIs are outside this built-in set. Operators need to add
+their speech command roots/subcommands to `MuteCommands`, or the plugin needs
+an explicit cancellation-aware integration. A plugin that ignores a cancelled
+event or manually sends output can still deliver messages.
+
+Test `/msg`, every configured `MuteCommands` entry, all built-in commands above,
+and the non-speaking channel and language commands with a muted player. This
+change does not make every third-party messaging plugin compatible.
 
 Automated checks cover proxy denied/allowed/previously denied decisions and
 ordering, modern Paper cancellation, preserving SignedVelocity cancellation,
