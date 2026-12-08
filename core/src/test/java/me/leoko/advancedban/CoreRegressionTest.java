@@ -27,6 +27,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -205,6 +206,35 @@ class CoreRegressionTest {
         methods.setOnline(false);
         methods.setPermissions(true);
         assertTrue(exempt);
+    }
+
+    @Test
+    @Order(11)
+    void shouldEnforceNameKeyedTempmuteOnPaperUntilItExpires() {
+        String name = "TempMutedPlayer";
+        String playerUuid = UUID.randomUUID().toString();
+        PunishmentManager manager = PunishmentManager.get();
+        String target = "tempmutedplayer";
+        try {
+            String[] arguments = {name, "5m", "test"};
+            assertTrue(Command.TEMP_MUTE.validateArguments(arguments));
+            Command.TEMP_MUTE.execute("operator", arguments);
+
+            Punishment persisted = manager.getMute(target);
+            assertNotNull(persisted);
+            manager.load(name, target, "192.0.2.14").accept();
+            Punishment active = manager.getRuntimeMute(playerUuid, name);
+            assertNotNull(active);
+            assertEquals(PunishmentType.TEMP_MUTE, active.getType());
+            assertEquals(persisted.getId(), active.getId());
+            assertNull(manager.getRuntimeMute(playerUuid, "SomeoneElse"));
+
+            methods.setInteger("TimeDiff", 1);
+            assertNull(manager.getRuntimeMute(playerUuid, name));
+        } finally {
+            methods.setInteger("TimeDiff", 0);
+            manager.invalidate(name, target, "192.0.2.14");
+        }
     }
 
     private static Punishment cachedPunishment(String target) {

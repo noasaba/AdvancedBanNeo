@@ -545,26 +545,33 @@ public class PunishmentManager {
      * pipelines whose callback thread is not controlled by AdvancedBan.
      */
     public Punishment getRuntimeMute(String uuid) {
-        return getRuntimePunishment(uuid, PunishmentType.MUTE);
+        return getRuntimeMute(uuid, null);
+    }
+
+    /** Includes older/offline-mode mutes stored under the player's name. */
+    public Punishment getRuntimeMute(String uuid, String playerName) {
+        return getRuntimePunishment(uuid, PunishmentType.MUTE, playerName);
     }
 
     public Punishment getRuntimeBan(String uuidOrIp) {
-        return getRuntimePunishment(uuidOrIp, PunishmentType.BAN);
+        return getRuntimePunishment(uuidOrIp, PunishmentType.BAN, null);
     }
 
-    private Punishment getRuntimePunishment(String target, PunishmentType basicType) {
-        if (target == null) {
-            return null;
-        }
-        String normalized = target.replace("-", "");
+    private Punishment getRuntimePunishment(String target, PunishmentType basicType, String legacyName) {
+        if (target == null && legacyName == null) return null;
+        String normalized = target == null ? null : target.replace("-", "");
+        Punishment nameMatch = null;
         for (Punishment punishment : punishments) {
-            if (normalized.equalsIgnoreCase(punishment.getUuid())
-                    && punishment.getType().getBasic() == basicType
+            if (punishment.getType().getBasic() != basicType) continue;
+            String key = punishment.getUuid();
+            if (normalized != null && normalized.equalsIgnoreCase(key)) {
+                if (!punishment.isExpired()) return punishment;
+            } else if (nameMatch == null && legacyName != null && legacyName.equalsIgnoreCase(key)
                     && !punishment.isExpired()) {
-                return punishment;
+                nameMatch = punishment;
             }
         }
-        return null;
+        return nameMatch;
     }
 
     /** Atomically installs a full Authority snapshot on an Agent. */

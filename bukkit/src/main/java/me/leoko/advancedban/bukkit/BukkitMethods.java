@@ -337,7 +337,7 @@ public class BukkitMethods implements MethodInterface {
             sendMessage(player, "§c[AdvancedBan] Authority state unavailable; chat is temporarily locked.");
             return true;
         }
-        Punishment pnt = PunishmentManager.get().getRuntimeMute(getInternUUID(player));
+        Punishment pnt = findRuntimeMute(player);
         if (pnt != null) {
             pnt.getLayout().forEach(str -> sendMessage(player, str));
             return true;
@@ -352,11 +352,17 @@ public class BukkitMethods implements MethodInterface {
         }
         Punishment pnt;
         if (Universal.get().isMuteCommand(cmd.substring(1))
-                && (pnt = PunishmentManager.get().getRuntimeMute(getInternUUID(player))) != null) {
+                && (pnt = findRuntimeMute(player)) != null) {
             pnt.getLayout().forEach(str -> sendMessage(player, str));
             return true;
         }
         return false;
+    }
+
+    private Punishment findRuntimeMute(Object player) {
+        if (!(player instanceof Player)) return null;
+        Player sender = (Player) player;
+        return PunishmentManager.get().getRuntimeMute(sender.getUniqueId().toString(), sender.getName());
     }
 
     @Override
