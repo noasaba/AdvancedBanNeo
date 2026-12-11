@@ -16,6 +16,7 @@ import me.leoko.advancedban.runtime.RuntimeRole;
 import me.leoko.advancedban.utils.Permissionable;
 import me.leoko.advancedban.utils.FloodgateIdentity;
 import me.leoko.advancedban.utils.Punishment;
+import me.leoko.advancedban.utils.PunishmentType;
 import me.leoko.advancedban.utils.tabcompletion.TabCompleter;
 import me.leoko.advancedban.velocity.event.PunishmentEvent;
 import me.leoko.advancedban.velocity.event.RevokePunishmentEvent;
@@ -313,7 +314,9 @@ public final class VelocityMethods implements MethodInterface {
 
     @Override
     public boolean callChat(Object player) {
-        Punishment punishment = PunishmentManager.get().getMute(UUIDManager.get().getUUID(getName(player)));
+        String name = getName(player);
+        Punishment punishment = PunishmentManager.get().getActivePunishment(
+                UUIDManager.get().getUUID(name), name, PunishmentType.MUTE);
         if (punishment == null) {
             return false;
         }
@@ -326,13 +329,7 @@ public final class VelocityMethods implements MethodInterface {
         if (cmd == null || cmd.length() < 2) {
             return false;
         }
-        Punishment punishment;
-        if (Universal.get().isMuteCommand(cmd.substring(1))
-                && (punishment = PunishmentManager.get().getMute(UUIDManager.get().getUUID(getName(player)))) != null) {
-            punishment.getLayout().forEach(line -> sendMessage(player, line));
-            return true;
-        }
-        return false;
+        return Universal.get().isMuteCommand(cmd.substring(1)) && callChat(player);
     }
 
     @Override

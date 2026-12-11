@@ -15,10 +15,12 @@ import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -67,6 +69,22 @@ public class PunishmentTest {
                 "Punishment should be cached after user is loaded");
         assertTrue(PunishmentManager.get().isBanned("cache"), "Punishment should be still active when in cache");
     }
+
+    @Test
+    public void ipBanCreatedForOfflineNameBlocksThatAddressOnNextLogin() {
+        String name = "offlineTarget";
+        String address = "2001:db8:abcd:1234:5678:90ab:cdef:1234";
+        Punishment ipBan = new Punishment(name, address, "IP ban regression", "JUnit5",
+                PunishmentType.IP_BAN, TimeManager.getTime(), -1L, null, -1);
+
+        assertTrue(ipBan.createChecked(true));
+        ((TestMethods) Universal.get().getMethods()).setStringList("Ipban.Layout",
+                java.util.Collections.singletonList("blocked"));
+        assertNotNull(Universal.get().callConnection(name, address),
+                "a full-length IPv6 address must match an IP ban after the target reconnects");
+        assertNull(Universal.get().callConnection(name, "2001:db8:abcd:1234:5678:90ab:cdef:5678"),
+                "an IP ban must not block a different address");
+    }
     
     @Test
     public void shouldBlockBasicCommandsIncludingColons() {
@@ -82,6 +100,28 @@ public class PunishmentTest {
                 "Command not in the mute commands list, but similar to a command in the list, should not be blocked");
     }
     
+    @Test
+    public void shouldMuteAllPrivateChatAliasesWithAnExistingCommandList() {
+        Universal universal = Universal.get();
+        List<String> oldMuteCommands = Collections.singletonList("tell");
+        for (String alias : Arrays.asList("tell", "msg", "message", "m", "t", "reply", "r", "w", "whisper", "pm")) {
+            assertTrue(universal.isMuteCommand("lunachat:" + alias + " text", oldMuteCommands), alias);
+        }
+        assertFalse(universal.isMuteCommand("lc join global", oldMuteCommands));
+        assertFalse(universal.isMuteCommand("lc locale ja", oldMuteCommands));
+    }
+
+    @Test
+    public void shouldAlwaysMuteBuiltInPublicSpeechCommandsWithAnExistingCommandList() {
+        Universal universal = Universal.get();
+        List<String> oldMuteCommands = Collections.singletonList("tell");
+        for (String command : Arrays.asList("me", "say", "teammsg", "tm", "tellraw")) {
+            assertTrue(universal.isMuteCommand("minecraft:" + command + " text", oldMuteCommands), command);
+        }
+        assertFalse(universal.isMuteCommand("lc join global", oldMuteCommands));
+        assertFalse(universal.isMuteCommand("lc locale ja", oldMuteCommands));
+    }
+
     @Test
     public void shouldBlockCommandsStartingWithMuteCommandWords() {
         Universal universal = Universal.get();

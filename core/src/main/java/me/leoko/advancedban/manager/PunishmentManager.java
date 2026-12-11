@@ -25,6 +25,7 @@ public class PunishmentManager {
     private final AtomicBoolean refreshingOnlinePlayers = new AtomicBoolean();
     private final Object cacheRefreshLock = new Object();
     private volatile boolean agentSnapshotReady;
+    private volatile boolean agentSnapshotPreviouslyReady;
     
     private Universal universal() {
     	return Universal.get();
@@ -73,17 +74,18 @@ public class PunishmentManager {
      * @return the interim data
      */
     public InterimData load(String name, String uuid, String ip) {
-        String legacyNameUuid = name == null ? null : name.trim().toLowerCase(Locale.ROOT);
-        boolean hasLegacyNameUuid = legacyNameUuid != null && !legacyNameUuid.isEmpty()
-                && !matches(legacyNameUuid, uuid);
+        String legacyNameUuid = legacyNameKey(name, uuid);
         if (universal().getRuntimeRole().isAgent()) {
-            if (!agentSnapshotReady) {
+            // A disconnected Agent keeps enforcing the last complete active snapshot.
+            // Before the first complete snapshot, there is no trustworthy local state,
+            // so retain the existing lockdown behavior.
+            if (!agentSnapshotReady && !agentSnapshotPreviouslyReady) {
                 return null;
             }
             Set<Punishment> current = new HashSet<>();
             for (Punishment punishment : punishments) {
                 if ((matches(punishment.getUuid(), uuid) || matches(punishment.getUuid(), ip)
-                        || hasLegacyNameUuid && matches(punishment.getUuid(), legacyNameUuid))
+                        || matches(punishment.getUuid(), legacyNameUuid))
                         && !punishment.isExpired()) {
                     current.add(punishment);
                 }
@@ -91,7 +93,7 @@ public class PunishmentManager {
             Set<Punishment> previous = new HashSet<>();
             for (Punishment punishment : history) {
                 if (matches(punishment.getUuid(), uuid) || matches(punishment.getUuid(), ip)
-                        || hasLegacyNameUuid && matches(punishment.getUuid(), legacyNameUuid)) {
+                        || matches(punishment.getUuid(), legacyNameUuid)) {
                     previous.add(punishment);
                 }
             }
@@ -106,7 +108,7 @@ public class PunishmentManager {
             // Before verified platform UUIDs were available, offline Paper stored the
             // lowercase player name in the UUID column. Keep those existing records
             // enforceable after Floodgate supplies its distinct XUID-derived UUID.
-            if (hasLegacyNameUuid && !loadPunishmentRows(legacyNameUuid, legacyNameUuid,
+            if (legacyNameUuid != null && !loadPunishmentRows(legacyNameUuid, legacyNameUuid,
                     punishments, history)) {
                 return null;
             }
@@ -117,6 +119,14 @@ public class PunishmentManager {
             return null;
         }
         return new InterimData(uuid, name, ip, punishments, history);
+    }
+
+    private static String legacyNameKey(String name, String uuid) {
+        if (name == null) {
+            return null;
+        }
+        String key = name.toLowerCase(Locale.ROOT);
+        return key.isEmpty() || key.equals(uuid) ? null : key;
     }
 
     private boolean loadPunishmentRows(String uuid, String ip, Set<Punishment> punishments,
@@ -138,21 +148,20 @@ public class PunishmentManager {
         }
     }
 
-    private Set<Punishment> loadCurrent(String uuid, String ip) {
-        Set<Punishment> current = new HashSet<>();
+    private boolean loadCurrent(String uuid, String ip, Set<Punishment> current) {
         try (ResultSet results = DatabaseManager.get().executeResultStatement(
                 SQLQuery.SELECT_USER_PUNISHMENTS_WITH_IP, uuid, ip)) {
             if (results == null) {
-                return null;
+                return false;
             }
             while (results.next()) {
                 current.add(getPunishmentFromResultSet(results));
             }
-            return current;
+            return true;
         } catch (SQLException exception) {
             universal().log("An error has occurred refreshing current punishments.");
             universal().debugSqlException(exception);
-            return null;
+            return false;
         }
     }
 
@@ -165,7 +174,7 @@ public class PunishmentManager {
         if (name == null) {
             return;
         }
-        name = name.toLowerCase();
+        name = name.toLowerCase(Locale.ROOT);
         String ip = Universal.get().getIps().get(name);
         String uuid = UUIDManager.get().getUUID(name);
         invalidate(name, uuid, ip);
@@ -182,7 +191,7 @@ public class PunishmentManager {
     }
 
     private void invalidateLocked(String name, String uuid, String ip) {
-        name = name == null ? null : name.toLowerCase();
+        name = name == null ? null : name.toLowerCase(Locale.ROOT);
         if (name != null) {
             cached.remove(name);
         }
@@ -196,7 +205,8 @@ public class PunishmentManager {
         Iterator<Punishment> iterator = punishments.iterator();
         while (iterator.hasNext()) {
             Punishment punishment = iterator.next();
-            if (matches(punishment.getUuid(), uuid) || matches(punishment.getUuid(), ip)) {
+            if (matches(punishment.getUuid(), uuid) || matches(punishment.getUuid(), ip)
+                    || matches(punishment.getUuid(), name)) {
                 iterator.remove();
             }
         }
@@ -204,7 +214,8 @@ public class PunishmentManager {
         iterator = history.iterator();
         while (iterator.hasNext()) {
             Punishment punishment = iterator.next();
-            if (matches(punishment.getUuid(), uuid) || matches(punishment.getUuid(), ip)) {
+            if (matches(punishment.getUuid(), uuid) || matches(punishment.getUuid(), ip)
+                    || matches(punishment.getUuid(), name)) {
                 iterator.remove();
             }
         }
@@ -238,7 +249,7 @@ public class PunishmentManager {
     public void addLoadedPunishment(Punishment punishment, boolean current) {
         synchronized (cacheRefreshLock) {
             history.add(punishment);
-            if (current) {
+            if (current || (punishment.getType() != PunishmentType.KICK && isCached(punishment.getUuid()))) {
                 punishments.add(punishment);
             }
         }
@@ -255,9 +266,12 @@ public class PunishmentManager {
      */
     public List<Punishment> getPunishments(String target, PunishmentType put, boolean current) {
         List<Punishment> ptList = new ArrayList<>();
+        if (target == null) {
+            return ptList;
+        }
 
         if (universal().getRuntimeRole().isAgent()) {
-            if (!agentSnapshotReady || target == null) {
+            if (!agentSnapshotReady) {
                 return ptList;
             }
             for (Punishment punishment : current ? punishments : history) {
@@ -516,6 +530,30 @@ public class PunishmentManager {
         return punishments.isEmpty() ? null : punishments.get(0);
     }
 
+    public Punishment getActivePunishment(String target, String playerName, PunishmentType type) {
+        List<Punishment> current = getPunishments(target, type, true);
+        if (!current.isEmpty()) {
+            return current.get(0);
+        }
+        String legacyKey = legacyNameKey(playerName, target);
+        if (legacyKey == null) {
+            return null;
+        }
+        List<Punishment> legacy = getPunishments(legacyKey, type, true);
+        return legacy.isEmpty() ? null : legacy.get(0);
+    }
+
+    /** Includes records made before UUID resolution. */
+    public List<Punishment> getAccountPunishments(
+            String target, String playerName, PunishmentType type, boolean activeOnly) {
+        List<Punishment> records = getPunishments(target, type, activeOnly);
+        String legacyKey = legacyNameKey(playerName, target);
+        if (legacyKey != null) {
+            records.addAll(getPunishments(legacyKey, type, activeOnly));
+        }
+        return records;
+    }
+
     /**
      * Check whether a player is banned.
      *
@@ -541,26 +579,34 @@ public class PunishmentManager {
      * pipelines whose callback thread is not controlled by AdvancedBan.
      */
     public Punishment getRuntimeMute(String uuid) {
-        return getRuntimePunishment(uuid, PunishmentType.MUTE);
+        return getRuntimeMute(uuid, null);
+    }
+
+    /** Includes older/offline-mode mutes stored under the player's name. */
+    public Punishment getRuntimeMute(String uuid, String playerName) {
+        return getRuntimePunishment(uuid, PunishmentType.MUTE, playerName);
     }
 
     public Punishment getRuntimeBan(String uuidOrIp) {
-        return getRuntimePunishment(uuidOrIp, PunishmentType.BAN);
+        return getRuntimePunishment(uuidOrIp, PunishmentType.BAN, null);
     }
 
-    private Punishment getRuntimePunishment(String target, PunishmentType basicType) {
-        if (target == null) {
-            return null;
-        }
-        String normalized = target.replace("-", "");
+    private Punishment getRuntimePunishment(String target, PunishmentType basicType, String legacyName) {
+        if (target == null && legacyName == null) return null;
+        String normalized = target == null || target.indexOf(':') >= 0 ? target : target.replace("-", "");
+        String legacyKey = legacyNameKey(legacyName, normalized);
+        Punishment nameMatch = null;
         for (Punishment punishment : punishments) {
-            if (normalized.equalsIgnoreCase(punishment.getUuid())
-                    && punishment.getType().getBasic() == basicType
+            if (punishment.getType().getBasic() != basicType) continue;
+            String key = punishment.getUuid();
+            if (normalized != null && normalized.equalsIgnoreCase(key)) {
+                if (!punishment.isExpired()) return punishment;
+            } else if (nameMatch == null && matches(key, legacyKey)
                     && !punishment.isExpired()) {
-                return punishment;
+                nameMatch = punishment;
             }
         }
-        return null;
+        return nameMatch;
     }
 
     /** Atomically installs a full Authority snapshot on an Agent. */
@@ -594,6 +640,9 @@ public class PunishmentManager {
             history = replacementHistory;
             cached.clear();
             agentSnapshotReady = ready;
+            if (ready) {
+                agentSnapshotPreviouslyReady = true;
+            }
         }
     }
 
@@ -618,6 +667,7 @@ public class PunishmentManager {
         }
         synchronized (cacheRefreshLock) {
             agentSnapshotReady = true;
+            agentSnapshotPreviouslyReady = true;
         }
     }
 
@@ -689,7 +739,7 @@ public class PunishmentManager {
      * @return whether the targets data is cached
      */
     public boolean isCached(String target) {
-        return cached.contains(target);
+        return target != null && cached.contains(target);
     }
 
     /**
@@ -810,19 +860,22 @@ public class PunishmentManager {
                     if (name == null) {
                         continue;
                     }
-                    String uuid = UUIDManager.get().getUUID(name.toLowerCase());
+                    String uuid = UUIDManager.get().getUUID(name.toLowerCase(Locale.ROOT));
                     if (uuid == null) {
                         continue;
                     }
                     String ip = universal().getMethods().getIP(player);
+                    String legacyKey = legacyNameKey(name, uuid);
                     Punishment ban;
                     synchronized (cacheRefreshLock) {
-                        Set<Punishment> refreshed = loadCurrent(uuid, ip);
-                        if (refreshed == null) {
+                        Set<Punishment> refreshed = new HashSet<>();
+                        if (!loadCurrent(uuid, ip, refreshed)
+                                || (legacyKey != null && !loadCurrent(legacyKey, legacyKey, refreshed))) {
                             continue;
                         }
                         punishments.removeIf(punishment -> matches(punishment.getUuid(), uuid)
-                                || matches(punishment.getUuid(), ip));
+                                || matches(punishment.getUuid(), ip)
+                                || matches(punishment.getUuid(), legacyKey));
                         punishments.addAll(refreshed);
                         ban = refreshed.stream()
                                 .filter(punishment -> punishment.getType().getBasic() == PunishmentType.BAN

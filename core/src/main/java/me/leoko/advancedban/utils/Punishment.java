@@ -15,8 +15,10 @@ import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Arrays;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Created by Leoko @ dev.skamps.eu on 30.05.2016.
@@ -24,6 +26,7 @@ import java.util.concurrent.CompletableFuture;
 public class Punishment {
 
     private static final MethodInterface mi = Universal.get().getMethods();
+    private static final AtomicBoolean EMPTY_LAYOUT_WARNING_LOGGED = new AtomicBoolean();
     private final String name, uuid, operator, calculation;
     private final long start, end;
     private final PunishmentType type;
@@ -163,8 +166,14 @@ public class Punishment {
         }
 
         this.silent = silent;
+        String legacyTarget = getType().isIpOrientated() || getName() == null
+                ? null
+                : getName().toLowerCase(Locale.ROOT);
+        if (legacyTarget != null && legacyTarget.equals(getUuid())) {
+            legacyTarget = null;
+        }
         DatabaseManager.PunishmentCreationResult result = DatabaseManager.get().createPunishmentIfAbsent(
-                getType() == PunishmentType.KICK, getUuid(), basicType, TimeManager.getTime(),
+                getType() == PunishmentType.KICK, getUuid(), legacyTarget, basicType, TimeManager.getTime(),
                 getName(), getUuid(), getReason(), getOperator(), getType().name(),
                 getStart(), getEnd(), getCalculation());
         if (result.getStatus() == DatabaseManager.PunishmentCreationResult.Status.CREATED) {
@@ -521,11 +530,28 @@ public class Punishment {
     }
 
     public String getLayoutBSN() {
-        StringBuilder msg = new StringBuilder();
-        for (String str : getLayout()) {
-            msg.append("\n").append(str);
+        List<String> layout = getLayout();
+        boolean hasContent = layout.stream().anyMatch(str -> str != null && !str.isEmpty());
+        if (!hasContent) {
+            if (EMPTY_LAYOUT_WARNING_LOGGED.compareAndSet(false, true)) {
+                Universal.get().log("The active punishment layout is empty; using a fallback enforcement message.");
+            }
+            return getType().getBasic() == PunishmentType.KICK
+                    ? "§cYou were kicked."
+                    : "§cYou are banned.";
         }
-        return msg.substring(1);
+
+        StringBuilder msg = new StringBuilder();
+        for (int i = 0; i < layout.size(); i++) {
+            if (i > 0) {
+                msg.append('\n');
+            }
+            String line = layout.get(i);
+            if (line != null) {
+                msg.append(line);
+            }
+        }
+        return msg.toString();
     }
 
     public boolean isExpired() {

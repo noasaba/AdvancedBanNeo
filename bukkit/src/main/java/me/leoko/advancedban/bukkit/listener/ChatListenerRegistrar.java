@@ -26,6 +26,10 @@ public final class ChatListenerRegistrar {
                 throw new IllegalStateException("Paper chat listener does not implement Bukkit Listener");
             }
             manager.registerEvents((Listener) listener, plugin);
+            // Paper's modern API listener does not cover plugins that still
+            // consume AsyncPlayerChatEvent. Keep AdvancedBan's mute gate on
+            // that compatibility event too, before those plugins dispatch.
+            manager.registerEvents(new ChatListener(), plugin);
         } catch (ReflectiveOperationException | LinkageError failure) {
             throw new IllegalStateException("Paper AsyncChatEvent is present but its AdvancedBan listener "
                     + "could not be loaded", failure);

@@ -1,6 +1,7 @@
 package me.leoko.advancedban;
 
 import me.leoko.advancedban.manager.MessageManager;
+import me.leoko.advancedban.manager.CommandManager;
 import me.leoko.advancedban.manager.PunishmentManager;
 import me.leoko.advancedban.manager.TimeManager;
 import me.leoko.advancedban.manager.UUIDManager;
@@ -27,6 +28,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -41,6 +43,8 @@ class CoreRegressionTest {
     static void setupUniversal() {
         methods = new TestMethods(dataFolder);
         Universal.get().setup(methods);
+        methods.setStringList("Ban.Layout", java.util.Collections.singletonList("Test ban"));
+        methods.setStringList("Ipban.Layout", java.util.Collections.singletonList("Test IP ban"));
     }
 
     @Test
@@ -207,9 +211,116 @@ class CoreRegressionTest {
         assertTrue(exempt);
     }
 
+    @Test
+    @Order(11)
+    void shouldEnforceNameKeyedTempmuteOnPaperUntilItExpires() {
+        String name = "TempMutedPlayer";
+        String playerUuid = UUID.randomUUID().toString();
+        PunishmentManager manager = PunishmentManager.get();
+        String target = "tempmutedplayer";
+        try {
+            String[] arguments = {name, "5m", "test"};
+            assertTrue(Command.TEMP_MUTE.validateArguments(arguments));
+            Command.TEMP_MUTE.execute("operator", arguments);
+
+            Punishment persisted = manager.getMute(target);
+            assertNotNull(persisted);
+            manager.load(name, target, "192.0.2.14").accept();
+            Punishment active = manager.getRuntimeMute(playerUuid, name);
+            assertNotNull(active);
+            assertEquals(PunishmentType.TEMP_MUTE, active.getType());
+            assertEquals(persisted.getId(), active.getId());
+            assertNull(manager.getRuntimeMute(playerUuid, "SomeoneElse"));
+
+            methods.setInteger("TimeDiff", 1);
+            assertNull(manager.getRuntimeMute(playerUuid, name));
+        } finally {
+            methods.setInteger("TimeDiff", 0);
+            manager.invalidate(name, target, "192.0.2.14");
+        }
+    }
+
     private static Punishment cachedPunishment(String target) {
         return new Punishment(target, target, "reason", "JUnit5", PunishmentType.MUTE,
                 TimeManager.getTime(), -1, null, -1);
+    }
+
+    @Test
+    @Order(12)
+    void legacyFloodgatePunishmentsAreEnforcedReportedAndRevokedUsingTheSameAccount() {
+        String name = ".LegacyBedrock";
+        String legacyKey = ".legacybedrock";
+        String ip = "192.0.2.31";
+        UUID bedrockId = UUID.fromString("00000000-0000-0000-0009-01fa02c95a2f");
+        String uuidKey = bedrockId.toString().replace("-", "");
+        long now = TimeManager.getTime();
+        PunishmentManager manager = PunishmentManager.get();
+        methods.setFloodgateUuid(bedrockId);
+        methods.setMessage("Check.MuteReason", "Mute reason: %REASON%");
+        methods.setMessage("Check.BanReason", "Ban reason: %REASON%");
+        methods.setStringList("History.Entry", java.util.Collections.singletonList("History: %REASON%"));
+        methods.setCheckCountry("test");
+        try {
+            Punishment mute = new Punishment(name, legacyKey, "old mute", "operator",
+                    PunishmentType.TEMP_MUTE, now, now + 300_000L, null, -1);
+            assertTrue(mute.createChecked(true));
+            assertNull(Universal.get().callConnection(name, ip, bedrockId));
+            assertEquals(mute.getId(), manager.getActivePunishment(uuidKey, name, PunishmentType.MUTE).getId());
+            assertEquals(mute.getId(), manager.getRuntimeMute(bedrockId.toString(), name).getId());
+            assertNull(manager.getActivePunishment("legacybedrock", "LegacyBedrock", PunishmentType.MUTE));
+            assertTrue(CommandManager.get().executeNow("operator", "check", new String[]{name}));
+            assertTrue(methods.getSentMessages().contains("Mute reason: old mute"));
+
+            assertTrue(new Punishment(name, uuidKey, "new mute", "operator", PunishmentType.MUTE,
+                    now, -1L, null, -1).createChecked(true));
+            assertTrue(CommandManager.get().executeNow("operator", "unmute", new String[]{name}));
+            assertNull(manager.getActivePunishment(uuidKey, name, PunishmentType.MUTE));
+            assertNull(manager.getRuntimeMute(bedrockId.toString(), name));
+
+            Punishment ban = new Punishment(name, legacyKey, "old ban", "operator", PunishmentType.BAN,
+                    now, -1L, null, -1);
+            assertTrue(ban.createChecked(true));
+            assertEquals("Test ban", Universal.get().callConnection(name, ip, bedrockId));
+            assertNull(Universal.get().callConnection("LegacyBedrock", ip, UUID.randomUUID()));
+            assertTrue(CommandManager.get().executeNow("operator", "check", new String[]{name}));
+            assertTrue(methods.getSentMessages().contains("Ban reason: old ban"));
+            assertTrue(CommandManager.get().executeNow("operator", "unban", new String[]{name}));
+            assertNull(Universal.get().callConnection(name, ip, bedrockId));
+            assertTrue(CommandManager.get().executeNow("operator", "history", new String[]{name}));
+            assertTrue(methods.getSentMessages().containsAll(Arrays.asList("History: old mute", "History: old ban",
+                    "History: new mute")));
+        } finally {
+            manager.invalidate(name, uuidKey, ip);
+            methods.setFloodgateUuid(null);
+            methods.setCheckCountry(null);
+        }
+    }
+
+    @Test
+    @Order(13)
+    void IPv6BanCanBeRevokedWithTheCompressedAddress() {
+        String expanded = "2001:db8:0:0:0:0:3:1";
+        String compressed = "2001:db8::3:1";
+        assertTrue(CommandManager.get().executeNow("operator", "ipban", new String[]{compressed, "test"}));
+        assertNotNull(PunishmentManager.get().getBan(expanded));
+        assertEquals("Test IP ban", Universal.get().callConnection("IPv6Audit", expanded));
+        assertTrue(CommandManager.get().executeNow("operator", "unban", new String[]{compressed}));
+        assertNull(PunishmentManager.get().getBan(expanded));
+        assertNull(Universal.get().callConnection("IPv6Audit", expanded));
+    }
+
+    @Test
+    @Order(14)
+    void emptyBanLayoutStillRejectsLoginWithAFallbackMessage() {
+        String target = "empty-layout-ban";
+        methods.setStringList("Ban.Layout", java.util.Collections.emptyList());
+        Punishment ban = new Punishment(target, target, "empty layout regression", "operator",
+                PunishmentType.BAN, TimeManager.getTime(), -1L, null, -1);
+        assertTrue(ban.createChecked(true));
+
+        assertEquals("§cYou are banned.", Universal.get().callConnection(target, "192.0.2.44"));
+        assertTrue(PunishmentManager.get().isBanned(target), "empty presentation must not bypass the ban");
+        assertTrue(ban.deleteChecked(null, false, true));
     }
 
     @AfterAll

@@ -10,6 +10,7 @@ import javax.sql.rowset.CachedRowSet;
 import javax.sql.rowset.RowSetFactory;
 import javax.sql.rowset.RowSetProvider;
 import java.sql.Connection;
+import java.sql.DatabaseMetaData;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -17,6 +18,7 @@ import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * The Database Manager is used to interact directly with the database is use.<br>
@@ -79,6 +81,51 @@ public class DatabaseManager {
         executeStatement(SQLQuery.CREATE_TABLE_IP_HISTORY_IMPORT_RECORDS);
         executeStatement(SQLQuery.CREATE_TABLE_IP_HISTORY_IMPORTED_OBSERVATIONS);
         ensureImportedObservationSourceTimeColumn();
+        ensureIpAddressColumnCapacity();
+    }
+
+    /** Expands legacy UUID columns so they can also hold full IPv6 addresses. */
+    private void ensureIpAddressColumnCapacity() {
+        HikariDataSource activeDataSource = dataSource;
+        if (activeDataSource == null) {
+            return;
+        }
+        try (Connection connection = activeDataSource.getConnection()) {
+            ensureColumnCapacity(connection, "Punishments", "uuid");
+            ensureColumnCapacity(connection, "PunishmentHistory", "uuid");
+        } catch (SQLException | RuntimeException exception) {
+            Universal.get().log("Could not expand AdvancedBan UUID columns for IPv6 addresses; IPv6 IP bans may fail.");
+            Universal.get().debugException(exception);
+        }
+    }
+
+    private void ensureColumnCapacity(Connection connection, String table, String column) throws SQLException {
+        int size = getColumnSize(connection.getMetaData(), connection.getCatalog(), table, column);
+        if (size >= 45) {
+            return;
+        }
+        String statement = useMySQL
+                ? "ALTER TABLE `" + table + "` MODIFY COLUMN `" + column + "` VARCHAR(45) NULL DEFAULT NULL"
+                : "ALTER TABLE " + table + " ALTER COLUMN " + column + " SET DATA TYPE VARCHAR(45)";
+        try (PreparedStatement alter = connection.prepareStatement(statement)) {
+            alter.executeUpdate();
+        }
+    }
+
+    private int getColumnSize(DatabaseMetaData metadata, String catalog, String table, String column)
+            throws SQLException {
+        String[] tableNames = {table, table.toUpperCase(Locale.ROOT), table.toLowerCase(Locale.ROOT)};
+        String[] columnNames = {column, column.toUpperCase(Locale.ROOT), column.toLowerCase(Locale.ROOT)};
+        for (String tableName : tableNames) {
+            for (String columnName : columnNames) {
+                try (ResultSet columns = metadata.getColumns(catalog, null, tableName, columnName)) {
+                    if (columns.next()) {
+                        return columns.getInt("COLUMN_SIZE");
+                    }
+                }
+            }
+        }
+        throw new SQLException("Could not find " + table + "." + column + " after schema initialization");
     }
 
     /**
@@ -196,6 +243,16 @@ public class DatabaseManager {
     public PunishmentCreationResult createPunishmentIfAbsent(boolean kick, String target,
                                                               PunishmentType type, long now,
                                                               Object... parameters) {
+        return createPunishmentIfAbsent(kick, target, null, type, now, parameters);
+    }
+
+    /**
+     * Checks and creates a command-level account BAN/MUTE while also checking
+     * a pre-UUID player-name key left by older AdvancedBan versions.
+     */
+    public PunishmentCreationResult createPunishmentIfAbsent(boolean kick, String target,
+                                                              String legacyTarget, PunishmentType type, long now,
+                                                              Object... parameters) {
         HikariDataSource activeDataSource = dataSource;
         if (!authorityAccessAllowed() || activeDataSource == null || target == null || type == null) {
             return PunishmentCreationResult.failed();
@@ -223,7 +280,7 @@ public class DatabaseManager {
 
                 connection.setAutoCommit(false);
                 try {
-                    if (hasActivePunishment(connection, target, type.getBasic(), now)) {
+                    if (hasActivePunishment(connection, target, legacyTarget, type.getBasic(), now)) {
                         connection.rollback();
                         return PunishmentCreationResult.alreadyActive();
                     }
@@ -293,7 +350,7 @@ public class DatabaseManager {
         return punishmentId;
     }
 
-    private boolean hasActivePunishment(Connection connection, String target,
+    private boolean hasActivePunishment(Connection connection, String target, String legacyTarget,
                                         PunishmentType type, long now) throws SQLException {
         String types = type == PunishmentType.BAN
                 ? "('BAN','TEMP_BAN','IP_BAN','TEMP_IP_BAN')"
@@ -302,12 +359,19 @@ public class DatabaseManager {
         String uuidColumn = useMySQL ? "`uuid`" : "uuid";
         String punishmentTypeColumn = useMySQL ? "`punishmentType`" : "punishmentType";
         String endColumn = useMySQL ? "`end`" : "end";
+        boolean hasLegacyTarget = legacyTarget != null && !legacyTarget.equals(target);
+        String targetCondition = hasLegacyTarget ? uuidColumn + " IN (?, ?)" : uuidColumn + " = ?";
         String query = "SELECT id FROM " + table
-                + " WHERE " + uuidColumn + " = ? AND " + punishmentTypeColumn + " IN " + types
+                + " WHERE " + targetCondition + " AND " + punishmentTypeColumn + " IN " + types
                 + " AND (" + endColumn + " = -1 OR " + endColumn + " > ?)";
         try (PreparedStatement statement = connection.prepareStatement(query)) {
             statement.setString(1, target);
-            statement.setLong(2, now);
+            if (hasLegacyTarget) {
+                statement.setString(2, legacyTarget);
+                statement.setLong(3, now);
+            } else {
+                statement.setLong(2, now);
+            }
             try (ResultSet result = statement.executeQuery()) {
                 return result.next();
             }

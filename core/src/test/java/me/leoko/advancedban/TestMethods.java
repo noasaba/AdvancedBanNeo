@@ -31,6 +31,7 @@ public class TestMethods implements MethodInterface {
 	private boolean online;
 	private boolean permissions = true;
     private UUID floodgateUuid;
+    private String checkCountry;
 	
     public TestMethods(File dataFolder){
     	this.dataFolder = Objects.requireNonNull(dataFolder);
@@ -43,6 +44,9 @@ public class TestMethods implements MethodInterface {
 
     @Override
     public String getFromUrlJson(String url, String key) {
+        if (checkCountry != null && "country".equals(key)) {
+            return checkCountry;
+        }
         fail("This method has not been setup for tests yet. Edit the me.leoko.advancedban.TestMethods Class! #1");
         return null;
     }
@@ -315,6 +319,10 @@ public class TestMethods implements MethodInterface {
 
     public void setFloodgateUuid(UUID uuid) {
         floodgateUuid = uuid;
+    }
+
+    public void setCheckCountry(String country) {
+        checkCountry = country;
     }
 
     @Override

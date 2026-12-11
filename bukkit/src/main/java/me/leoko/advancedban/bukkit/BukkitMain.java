@@ -1,6 +1,7 @@
 package me.leoko.advancedban.bukkit;
 
 import me.leoko.advancedban.Universal;
+import me.leoko.advancedban.bukkit.integration.LunaChatMuteListener;
 import me.leoko.advancedban.bukkit.integration.chatsyncer.ChatSyncerIntegration;
 import me.leoko.advancedban.bukkit.listener.ChatListenerRegistrar;
 import me.leoko.advancedban.compatibility.SignedChatCompatibility;
@@ -82,6 +83,7 @@ public class BukkitMain extends JavaPlugin {
         this.getServer().getPluginManager().registerEvents(connListener, this);
         registerChatListener();
         this.getServer().getPluginManager().registerEvents(new CommandListener(), this);
+        LunaChatMuteListener.register(this);
         this.getServer().getPluginManager().registerEvents(new InternalListener(), this);
         chatSyncerIntegration = new ChatSyncerIntegration(this);
         this.getServer().getPluginManager().registerEvents(chatSyncerIntegration, this);

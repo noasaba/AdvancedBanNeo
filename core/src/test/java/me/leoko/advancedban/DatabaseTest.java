@@ -4,6 +4,10 @@ import java.io.File;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.sql.Connection;
+import java.sql.ResultSet;
+import java.sql.Statement;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -171,6 +175,37 @@ public class DatabaseTest {
     }
 
     @Test
+    public void legacyIpBanColumnsAreExpandedForIpv6Addresses() throws Exception {
+        DatabaseManager manager = DatabaseManager.get();
+        Field dataSourceField = DatabaseManager.class.getDeclaredField("dataSource");
+        dataSourceField.setAccessible(true);
+        com.zaxxer.hikari.HikariDataSource dataSource =
+                (com.zaxxer.hikari.HikariDataSource) dataSourceField.get(manager);
+
+        try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement()) {
+            statement.execute("ALTER TABLE Punishments ALTER COLUMN uuid SET DATA TYPE VARCHAR(35)");
+            statement.execute("ALTER TABLE PunishmentHistory ALTER COLUMN uuid SET DATA TYPE VARCHAR(35)");
+        }
+
+        Method migration = DatabaseManager.class.getDeclaredMethod("ensureIpAddressColumnCapacity");
+        migration.setAccessible(true);
+        migration.invoke(manager);
+
+        try (Connection connection = dataSource.getConnection()) {
+            assertEquals(45, columnSize(connection, "PUNISHMENTS", "UUID"));
+            assertEquals(45, columnSize(connection, "PUNISHMENTHISTORY", "UUID"));
+        }
+    }
+
+    private static int columnSize(Connection connection, String table, String column) throws Exception {
+        try (ResultSet columns = connection.getMetaData().getColumns(
+                connection.getCatalog(), null, table, column)) {
+            assertTrue(columns.next(), "expected schema column " + table + "." + column);
+            return columns.getInt("COLUMN_SIZE");
+        }
+    }
+
+    @Test
     public void punishmentWritesAreTransactionalAndReportSetupFailure() {
         Punishment punishment = new Punishment("database-user", "database-user", "reason", "JUnit5",
                 PunishmentType.BAN, TimeManager.getTime(), -1, null, -1);
@@ -196,6 +231,28 @@ public class DatabaseTest {
         assertNotNull(loaded);
         assertNotNull(loaded.getBan(), "old name-keyed ban must survive Floodgate UUID resolution");
         assertEquals(legacyNameUuid, loaded.getBan().getUuid());
+    }
+
+    @Test
+    public void commandMuteDoesNotDuplicateAnActiveLegacyNamePunishment() {
+        String name = ".LegacyMuted";
+        String targetUuid = "00000000000000000000000000000902";
+        String legacyNameKey = name.toLowerCase(java.util.Locale.ROOT);
+        Punishment legacyMute = new Punishment(name, legacyNameKey, "legacy mute", "JUnit5",
+                PunishmentType.MUTE, TimeManager.getTime(), -1, null, -1);
+        assertTrue(legacyMute.createChecked(true));
+
+        DatabaseManager.PunishmentCreationResult result = Punishment.createCommandChecked(
+                name, targetUuid, "duplicate attempt", "JUnit5", PunishmentType.MUTE,
+                -1L, null, true);
+
+        assertEquals(DatabaseManager.PunishmentCreationResult.Status.ALREADY_ACTIVE, result.getStatus());
+        List<Punishment> accountMutes = PunishmentManager.get().getAccountPunishments(
+                targetUuid, name, PunishmentType.MUTE, true);
+        assertEquals(1, accountMutes.size(), "the legacy mute must remain the only active account mute");
+        assertEquals(legacyNameKey, accountMutes.get(0).getUuid());
+        assertTrue(PunishmentManager.get().getPunishments(targetUuid, PunishmentType.MUTE, true).isEmpty(),
+                "a duplicate UUID-keyed mute must not be persisted");
     }
 
     @Test

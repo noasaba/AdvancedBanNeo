@@ -3,6 +3,8 @@ package me.leoko.advancedban.bukkit.integration.chatsyncer;
 import me.leoko.advancedban.Universal;
 import me.leoko.advancedban.manager.PunishmentManager;
 import me.leoko.advancedban.utils.Punishment;
+import org.bukkit.Bukkit;
+import org.bukkit.entity.Player;
 
 import java.util.List;
 import java.util.UUID;
@@ -30,8 +32,10 @@ final class AdvancedBanMuteGate implements MuteGate {
             }
 
             @Override
-            public Punishment getRuntimeMute(String uuid) {
-                return PunishmentManager.get().getRuntimeMute(uuid);
+            public Punishment getRuntimeMute(UUID playerId) {
+                Player player = Bukkit.getPlayer(playerId);
+                return PunishmentManager.get().getRuntimeMute(playerId.toString(),
+                        player == null ? null : player.getName());
             }
         });
     }
@@ -58,7 +62,7 @@ final class AdvancedBanMuteGate implements MuteGate {
         if (runtime.isAgent() && runtime.isFailClosed() && !runtime.isAgentSnapshotReady()) {
             return Decision.reject("Authority state unavailable; chat is temporarily locked.");
         }
-        Punishment mute = runtime.getRuntimeMute(playerId.toString().replace("-", ""));
+        Punishment mute = runtime.getRuntimeMute(playerId);
         if (mute == null) {
             return Decision.allow();
         }
@@ -73,6 +77,6 @@ final class AdvancedBanMuteGate implements MuteGate {
         boolean isAgent();
         boolean isAgentSnapshotReady();
         default boolean isFailClosed() { return true; }
-        Punishment getRuntimeMute(String uuid);
+        Punishment getRuntimeMute(UUID playerId);
     }
 }

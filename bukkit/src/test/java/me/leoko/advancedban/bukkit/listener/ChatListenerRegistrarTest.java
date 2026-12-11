@@ -1,14 +1,20 @@
 package me.leoko.advancedban.bukkit.listener;
 
 import org.bukkit.event.Listener;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.player.AsyncPlayerChatEvent;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.PluginManager;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.ArrayList;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class ChatListenerRegistrarTest {
@@ -16,7 +22,7 @@ class ChatListenerRegistrarTest {
 
     @Test
     void legacyBukkitLoaderRegistersOnlyLegacyListener() {
-        AtomicReference<Listener> registered = new AtomicReference<>();
+        List<Listener> registered = new ArrayList<>();
         ClassLoader noPaper = new ClassLoader(getClass().getClassLoader()) {
             @Override
             protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
@@ -29,21 +35,32 @@ class ChatListenerRegistrarTest {
 
         ChatListenerRegistrar.register(manager(registered), plugin(), noPaper);
 
-        assertInstanceOf(ChatListener.class, registered.get());
+        assertEquals(1, registered.size());
+        assertInstanceOf(ChatListener.class, registered.get(0));
     }
 
     @Test
-    void modernPaperLoaderRegistersPaperListener() {
-        AtomicReference<Listener> registered = new AtomicReference<>();
+    void modernPaperLoaderRegistersModernAndLegacyListeners() {
+        List<Listener> registered = new ArrayList<>();
 
         ChatListenerRegistrar.register(manager(registered), plugin(), getClass().getClassLoader());
 
-        assertInstanceOf(PaperChatListener.class, registered.get());
+        assertEquals(2, registered.size());
+        assertTrue(registered.stream().anyMatch(PaperChatListener.class::isInstance));
+        assertTrue(registered.stream().anyMatch(ChatListener.class::isInstance));
+    }
+
+    @Test
+    void legacyMuteGateRunsBeforeChatDispatchersAndSkipsPriorCancellations() throws Exception {
+        EventHandler handler = ChatListener.class.getMethod("onChat", AsyncPlayerChatEvent.class)
+                .getAnnotation(EventHandler.class);
+        assertEquals(EventPriority.LOWEST, handler.priority());
+        assertTrue(handler.ignoreCancelled());
     }
 
     @Test
     void incompleteModernPaperInstallationFailsLoudlyInsteadOfSilentlyLosingMuteEnforcement() {
-        AtomicReference<Listener> registered = new AtomicReference<>();
+        List<Listener> registered = new ArrayList<>();
         ClassLoader missingListener = new ClassLoader(getClass().getClassLoader()) {
             @Override
             protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
@@ -58,11 +75,11 @@ class ChatListenerRegistrarTest {
                 () -> ChatListenerRegistrar.register(manager(registered), plugin(), missingListener));
     }
 
-    private static PluginManager manager(AtomicReference<Listener> registered) {
+    private static PluginManager manager(List<Listener> registered) {
         return (PluginManager) Proxy.newProxyInstance(PluginManager.class.getClassLoader(),
                 new Class<?>[]{PluginManager.class}, (proxy, method, args) -> {
                     if ("registerEvents".equals(method.getName())) {
-                        registered.set((Listener) args[0]);
+                        registered.add((Listener) args[0]);
                     }
                     return null;
                 });

@@ -21,6 +21,7 @@ import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.sql.SQLException;
 import java.text.SimpleDateFormat;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -35,6 +36,10 @@ import java.util.concurrent.ConcurrentHashMap;
 public class Universal {
 
     public static final int HTTP_TIMEOUT_MILLIS = 5_000;
+    private static final List<String> DIRECT_MESSAGE_COMMANDS =
+            Arrays.asList("tell", "msg", "message", "m", "t", "reply", "r", "w", "whisper", "pm");
+    private static final List<String> BUILT_IN_PUBLIC_SPEECH_COMMANDS =
+            Arrays.asList("me", "say", "teammsg", "tm", "tellraw");
 
     private static Universal instance = null;
 
@@ -257,10 +262,16 @@ public class Universal {
      * @return true if the command matched any of the mute commands.
      */
     boolean isMuteCommand(String cmd, List<String> muteCommands) {
-        String[] words = cmd.split(" ");
+        String[] words = cmd.trim().split("\\s+");
         // Handle commands with colons
         if (words[0].indexOf(':') != -1) {
             words[0] = words[0].split(":", 2)[1];
+        }
+        if (DIRECT_MESSAGE_COMMANDS.contains(words[0].toLowerCase(Locale.ROOT))) {
+            return true;
+        }
+        if (BUILT_IN_PUBLIC_SPEECH_COMMANDS.contains(words[0].toLowerCase(Locale.ROOT))) {
+            return true;
         }
         for (String muteCommand : muteCommands) {
             if (muteCommandMatches(words, muteCommand)) {
