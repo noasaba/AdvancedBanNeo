@@ -71,6 +71,31 @@ public class PunishmentTest {
     }
 
     @Test
+    public void repeatedLoginsCountEachHistoryRowOnceEvenAfterKick() {
+        String name = "historytest";
+        String ip = "192.0.2.55";
+        PunishmentManager manager = PunishmentManager.get();
+        long now = TimeManager.getTime();
+        try {
+            assertNull(Universal.get().callConnection(name, ip));
+            assertTrue(new Punishment(name, name, "kick", "JUnit5", PunishmentType.KICK,
+                    now, -1, null, -1).createChecked(true));
+            for (int i = 0; i < 2; i++) {
+                assertTrue(new Punishment(name, name, "note", "JUnit5", PunishmentType.NOTE,
+                        now, -1, "repeat", -1).createChecked(true));
+            }
+            for (int i = 0; i < 2; i++) {
+                assertNull(Universal.get().callConnection(name, ip));
+                assertEquals(3, manager.getPunishments(name, null, false).size());
+                assertEquals(2, manager.getCalculationLevel(name, "repeat"));
+                assertEquals(2, manager.getCurrentNotes(name));
+            }
+        } finally {
+            manager.invalidate(name, name, ip);
+        }
+    }
+
+    @Test
     public void ipBanCreatedForOfflineNameBlocksThatAddressOnNextLogin() {
         String name = "offlineTarget";
         String address = "2001:db8:abcd:1234:5678:90ab:cdef:1234";

@@ -50,8 +50,6 @@ public class InterimData {
     }
 
     public void accept() {
-        PunishmentManager.get().getLoadedPunishments(false).addAll(punishments);
-        PunishmentManager.get().getLoadedHistory().addAll(history);
-        PunishmentManager.get().setCached(this);
+        PunishmentManager.get().accept(this);
     }
 }

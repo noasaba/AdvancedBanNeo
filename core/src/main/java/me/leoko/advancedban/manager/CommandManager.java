@@ -2,6 +2,7 @@ package me.leoko.advancedban.manager;
 
 import me.leoko.advancedban.Universal;
 import me.leoko.advancedban.utils.Command;
+import me.leoko.advancedban.utils.commands.IpGroupCommandProcessor;
 
 /**
  * The Command Manager is used to handle commands based on the sender, command-name and arguments.
@@ -58,7 +59,13 @@ public class CommandManager {
             return true;
         }
         if (!command.validateArguments(args)) {
-            MessageManager.sendMessage(sender, command.getUsagePath(), true);
+            if (command == Command.IP_GROUP) {
+                MessageManager.sendMessage(sender, IpGroupCommandProcessor.SEARCH_USAGE);
+            } else if (command == Command.IP_GROUP_BAN) {
+                MessageManager.sendMessage(sender, IpGroupCommandProcessor.BAN_USAGE);
+            } else {
+                MessageManager.sendMessage(sender, command.getUsagePath(), true);
+            }
             return true;
         }
         command.execute(sender, args);

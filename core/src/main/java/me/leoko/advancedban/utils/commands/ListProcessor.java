@@ -56,12 +56,6 @@ public class ListProcessor implements Consumer<Command.CommandInput> {
 
         MethodInterface mi = Universal.get().getMethods();
         final List<Punishment> punishments = listSupplier.apply(target, accountName);
-        if (punishments.isEmpty()) {
-            MessageManager.sendMessage(input.getSender(), config + ".NoEntries",
-                    true, "NAME", name);
-            return;
-        }
-
         if (!history) {
             Iterator<Punishment> iterator = punishments.iterator();
             while (iterator.hasNext()) {
@@ -71,6 +65,12 @@ public class ListProcessor implements Consumer<Command.CommandInput> {
                     iterator.remove();
                 }
             }
+        }
+
+        if (punishments.isEmpty()) {
+            MessageManager.sendMessage(input.getSender(), config + ".NoEntries",
+                    true, "NAME", name);
+            return;
         }
 
         final int page;

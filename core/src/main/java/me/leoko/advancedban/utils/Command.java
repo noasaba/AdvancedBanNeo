@@ -438,10 +438,13 @@ public enum Command {
             Command::validateIpGroupArguments,
             new CleanTabCompleter((user, args) -> {
                 if (args.length == 1) {
-                    return list(CleanTabCompleter.PLAYER_PLACEHOLDER, "import");
+                    return list(CleanTabCompleter.PLAYER_PLACEHOLDER, "info", "ip", "import");
                 }
                 if (args.length == 2 && "import".equalsIgnoreCase(args[0])) {
                     return list("check", "start", "status", "pause", "resume", "cancel", "report");
+                }
+                if (args.length == 2 && "info".equalsIgnoreCase(args[0])) {
+                    return list(CleanTabCompleter.PLAYER_PLACEHOLDER);
                 }
                 return list();
             }),
@@ -615,20 +618,25 @@ public enum Command {
     }
 
     private static boolean validateIpGroupArguments(String[] args) {
-        if (args.length == 1) {
-            return !args[0].isEmpty();
+        if (args.length == 0 || args[0].isEmpty()) {
+            return false;
         }
-        if (args.length == 2 && "import".equalsIgnoreCase(args[0])) {
-            return isIpGroupImportAction(args[1]);
+        if ("import".equalsIgnoreCase(args[0])) {
+            return args.length == 1 || (args.length == 2 && isIpGroupImportAction(args[1]));
         }
-        if (args.length == 2 && !args[0].isEmpty()) {
-            try {
-                return Integer.parseInt(args[1]) > 0;
-            } catch (NumberFormatException ignored) {
-                return false;
-            }
+        boolean detail = "info".equalsIgnoreCase(args[0]) || "ip".equalsIgnoreCase(args[0]);
+        if (detail && (args.length < 2 || args[1].isEmpty())) {
+            return false;
         }
-        return false;
+        int pageIndex = detail ? 2 : 1;
+        if (args.length == pageIndex) {
+            return true;
+        }
+        try {
+            return args.length == pageIndex + 1 && Integer.parseInt(args[pageIndex]) > 0;
+        } catch (NumberFormatException ignored) {
+            return false;
+        }
     }
 
     private static boolean isIpGroupImportAction(String action) {

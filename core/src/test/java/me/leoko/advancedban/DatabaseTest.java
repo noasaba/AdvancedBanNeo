@@ -21,6 +21,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import me.leoko.advancedban.manager.CommandManager;
 import me.leoko.advancedban.manager.DatabaseManager;
 import me.leoko.advancedban.manager.IpHistoryEntry;
 import me.leoko.advancedban.manager.IpHistoryManager;
@@ -93,6 +94,37 @@ public class DatabaseTest {
             for (String uuid : uuids) {
                 database.deleteIpHistoryBySubject("uuid:" + uuid);
             }
+        }
+    }
+
+    @Test
+    public void ipGroupDetailCommandsReadRecordedHistory() {
+        String name = "DetailPlayer";
+        String uuid = "000000000000000000000000000000f1";
+        String ip = "192.0.2.81";
+        UUIDManager.get().supplyKnownUUID(name, UUIDManager.get().fromString(uuid));
+        DatabaseManager database = DatabaseManager.get();
+        List<String> messages = ((TestMethods) Universal.get().getMethods()).getSentMessages();
+        assertTrue(database.recordIpHistory(ipEntry(uuid, name, ip, System.currentTimeMillis())));
+        try {
+            messages.clear();
+            assertTrue(CommandManager.get().executeNow("operator", "ipgroup", new String[]{"info", name}));
+            assertTrue(messages.stream().anyMatch(message -> message.contains(ip)));
+            messages.clear();
+            assertTrue(CommandManager.get().executeNow("operator", "ipgroup", new String[]{"ip", ip, "1"}));
+            assertTrue(messages.stream().anyMatch(message -> message.contains(name)));
+            messages.clear();
+            assertTrue(CommandManager.get().executeNow("operator", "ipgroup", new String[]{"ip", ip, "536870913"}));
+            assertTrue(messages.stream().anyMatch(message -> message.contains("ページ範囲外")));
+            assertFalse(messages.stream().anyMatch(message -> message.contains(name)));
+            for (int i = 1; i <= 8; i++) {
+                assertTrue(database.recordIpHistory(ipEntry(uuid, name, "192.0.2." + i, System.currentTimeMillis())));
+            }
+            messages.clear();
+            assertTrue(CommandManager.get().executeNow("operator", "ipgroup", new String[]{"info", name, "2"}));
+            assertEquals(1L, messages.stream().filter(message -> message.contains("192.0.2.")).count());
+        } finally {
+            database.deleteIpHistoryBySubject("uuid:" + uuid);
         }
     }
 

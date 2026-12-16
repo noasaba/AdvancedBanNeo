@@ -31,6 +31,9 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /** Search display and explicitly confirmed account-wide bans for an IP group. */
 public final class IpGroupCommandProcessor {
+    public static final String SEARCH_USAGE = "§cUsage: /ipgroup <player> [page] | /ipgroup info <player> [page]"
+            + " | /ipgroup ip <IP> [page] | /ipgroup import [action]";
+    public static final String BAN_USAGE = "§cUsage: /ipgroupban <player> <reason...> | /ipgroupban confirm <token>";
     private static final int PAGE_SIZE = 8;
     private static final long DEFAULT_CONFIRM_TTL_MILLIS = 120_000L;
     private static final Map<String, PendingBan> PENDING = new ConcurrentHashMap<>();
@@ -41,7 +44,7 @@ public final class IpGroupCommandProcessor {
     public static void search(Command.CommandInput input) {
         String[] args = input.getArgs();
         if (args.length == 0) {
-            MessageManager.sendMessage(input.getSender(), "§cUsage: /ipgroup <player> [page] | /ipgroup import");
+            MessageManager.sendMessage(input.getSender(), SEARCH_USAGE);
             return;
         }
         if ("import".equalsIgnoreCase(args[0])) {
@@ -213,12 +216,6 @@ public final class IpGroupCommandProcessor {
         DatabaseManager database = DatabaseManager.get();
         List<IpHistoryEntry> aggregate = uuid == null
                 ? database.getIpHistoryByName(name, 0L) : database.getIpHistoryBySubject("uuid:" + uuid, 0L);
-        int offset = (page - 1) * PAGE_SIZE;
-        List<IpHistoryEntry> imported = uuid == null
-                ? database.getImportedIpHistoryByName(name, offset, PAGE_SIZE)
-                : database.getImportedIpHistoryBySubject("uuid:" + uuid, offset, PAGE_SIZE);
-        List<IpHistoryEntry> unresolved = uuid == null ? Collections.emptyList()
-                : database.getUnresolvedImportedIpHistoryByName(name, offset, PAGE_SIZE);
         long importedTotal = uuid == null
                 ? database.countImportedIpHistory("LOWER(playerName)", name)
                 : database.countImportedIpHistory("subjectKey", "uuid:" + uuid);
@@ -227,17 +224,19 @@ public final class IpGroupCommandProcessor {
             MessageManager.sendMessage(input.getSender(), "§e対象プレイヤーのIP履歴がありません。");
             return;
         }
+        int offset = historyOffset(input, page, Math.max(aggregate.size(), Math.max(importedTotal, unresolvedTotal)));
+        if (offset < 0) return;
+        List<IpHistoryEntry> imported = uuid == null
+                ? database.getImportedIpHistoryByName(name, offset, PAGE_SIZE)
+                : database.getImportedIpHistoryBySubject("uuid:" + uuid, offset, PAGE_SIZE);
+        List<IpHistoryEntry> unresolved = uuid == null ? Collections.emptyList()
+                : database.getUnresolvedImportedIpHistoryByName(name, offset, PAGE_SIZE);
         MessageManager.sendMessage(input.getSender(), "§6IP履歴 §f" + name + " §7UUID="
                 + (uuid == null ? "未確定" : uuid) + " / page=" + page);
-        for (IpHistoryEntry entry : aggregate) {
+        for (IpHistoryEntry entry : historyPage(aggregate, offset)) {
             MessageManager.sendMessage(input.getSender(), "§a集計履歴 §f" + entry.getIpAddress()
                     + " §7first=" + date(entry.getFirstSeen()) + " last=" + date(entry.getLastSeen())
                     + " count=" + entry.getLoginCount() + geoDetails(entry));
-        }
-        int pages = Math.max(1, (int) ((importedTotal + PAGE_SIZE - 1) / PAGE_SIZE));
-        if (page > pages) {
-            MessageManager.sendMessage(input.getSender(), "§cページ範囲外です。全 " + pages + " ページです。");
-            return;
         }
         for (IpHistoryEntry entry : imported) {
             MessageManager.sendMessage(input.getSender(), "§b取込原履歴 §f" + entry.getIpAddress()
@@ -263,15 +262,16 @@ public final class IpGroupCommandProcessor {
         int page = pageArgument(input, args, 2);
         if (page < 1) return;
         List<IpHistoryEntry> aggregate = DatabaseManager.get().getIpHistoryByAddress(ip, 0L);
-        int offset = (page - 1) * PAGE_SIZE;
-        List<IpHistoryEntry> imported = DatabaseManager.get().getImportedIpHistoryByAddress(ip, offset, PAGE_SIZE);
         long importedTotal = DatabaseManager.get().countImportedIpHistory("ipAddress", ip);
         if (aggregate.isEmpty() && importedTotal == 0L) {
             MessageManager.sendMessage(input.getSender(), "§e指定IPの履歴がありません。");
             return;
         }
+        int offset = historyOffset(input, page, Math.max(aggregate.size(), importedTotal));
+        if (offset < 0) return;
+        List<IpHistoryEntry> imported = DatabaseManager.get().getImportedIpHistoryByAddress(ip, offset, PAGE_SIZE);
         MessageManager.sendMessage(input.getSender(), "§6IP利用履歴 §f" + ip + " §7page=" + page);
-        for (IpHistoryEntry entry : aggregate) {
+        for (IpHistoryEntry entry : historyPage(aggregate, offset)) {
             MessageManager.sendMessage(input.getSender(), "§a集計 §f" + entry.getPlayerName() + " §7UUID="
                     + (entry.getUuid() == null ? "未確定" : entry.getUuid()) + " first=" + date(entry.getFirstSeen())
                     + " last=" + date(entry.getLastSeen()) + " count=" + entry.getLoginCount() + geoDetails(entry));
@@ -282,6 +282,21 @@ public final class IpGroupCommandProcessor {
                     + geoDetails(entry));
         }
         MessageManager.sendMessage(input.getSender(), "§7次ページ: /ipgroup ip " + ip + " <page>");
+    }
+
+    private static int historyOffset(Command.CommandInput input, int page, long count) {
+        long offset = (page - 1L) * PAGE_SIZE;
+        if (offset >= count || offset > Integer.MAX_VALUE) {
+            long pages = (count - 1) / PAGE_SIZE + 1;
+            MessageManager.sendMessage(input.getSender(), "§cページ範囲外です。全 " + pages + " ページです。");
+            return -1;
+        }
+        return (int) offset;
+    }
+
+    private static List<IpHistoryEntry> historyPage(List<IpHistoryEntry> entries, int offset) {
+        if (offset >= entries.size()) return Collections.emptyList();
+        return entries.subList(offset, offset + Math.min(PAGE_SIZE, entries.size() - offset));
     }
 
     private static int pageArgument(Command.CommandInput input, String[] args, int index) {
@@ -326,7 +341,7 @@ public final class IpGroupCommandProcessor {
             return;
         }
         if (args.length < 2) {
-            MessageManager.sendMessage(input.getSender(), "§cUsage: /ipgroupban <player> <reason...>");
+            MessageManager.sendMessage(input.getSender(), BAN_USAGE);
             MessageManager.sendMessage(input.getSender(), "§cConfirm: /ipgroupban confirm <token>");
             return;
         }

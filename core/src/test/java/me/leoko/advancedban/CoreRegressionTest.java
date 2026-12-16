@@ -135,7 +135,9 @@ class CoreRegressionTest {
         new Punishment("expired-list", "expired-list", "reason", "JUnit5",
                 PunishmentType.TEMP_BAN, now - 2_000, now - 1_000, null, -1).create(true);
 
-        assertDoesNotThrow(() -> Command.BAN_LIST.execute("UnitTest", new String[0]));
+        methods.getSentMessages().clear();
+        assertTrue(CommandManager.get().executeNow("UnitTest", "banlist", new String[0]));
+        assertTrue(methods.getSentMessages().stream().anyMatch(message -> message.contains("Banlist.NoEntries")));
         assertFalse(PunishmentManager.get().isBanned("expired-list"));
     }
 
@@ -286,6 +288,7 @@ class CoreRegressionTest {
             assertTrue(methods.getSentMessages().contains("Ban reason: old ban"));
             assertTrue(CommandManager.get().executeNow("operator", "unban", new String[]{name}));
             assertNull(Universal.get().callConnection(name, ip, bedrockId));
+            assertEquals(3, manager.getAccountPunishments(uuidKey, name, null, false).size());
             assertTrue(CommandManager.get().executeNow("operator", "history", new String[]{name}));
             assertTrue(methods.getSentMessages().containsAll(Arrays.asList("History: old mute", "History: old ban",
                     "History: new mute")));
@@ -321,6 +324,15 @@ class CoreRegressionTest {
         assertEquals("§cYou are banned.", Universal.get().callConnection(target, "192.0.2.44"));
         assertTrue(PunishmentManager.get().isBanned(target), "empty presentation must not bypass the ban");
         assertTrue(ban.deleteChecked(null, false, true));
+    }
+
+    @Test
+    void invalidIpGroupArgumentsShowUsage() {
+        for (String command : Arrays.asList("ipgroup", "ipgroupban")) {
+            methods.getSentMessages().clear();
+            assertTrue(CommandManager.get().executeNow("operator", command, new String[0]));
+            assertTrue(methods.getSentMessages().stream().anyMatch(message -> message.contains("/" + command + " ")));
+        }
     }
 
     @AfterAll

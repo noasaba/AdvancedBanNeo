@@ -136,15 +136,16 @@ public class Punishment {
 
         final int cWarnings = getType().getBasic() == PunishmentType.WARNING ? (PunishmentManager.get().getCurrentWarns(getUuid()) + 1) : 0;
 
-        Integer persistedId = DatabaseManager.get().createPunishment(getType() == PunishmentType.KICK,
+        DatabaseManager.PunishmentCreationResult result = DatabaseManager.get().createPunishmentWithHistory(
+                getType() == PunishmentType.KICK,
                 getName(), getUuid(), getReason(), getOperator(), getType().name(),
                 getStart(), getEnd(), getCalculation());
-        if (persistedId == null) {
+        if (result.getStatus() != DatabaseManager.PunishmentCreationResult.Status.CREATED) {
             logCreationFailure();
             return false;
         }
-        id = persistedId;
-        completeCreation(silent, cWarnings);
+        id = result.getId();
+        completeCreation(silent, cWarnings, result.getHistoryId());
         return true;
     }
 
@@ -178,7 +179,7 @@ public class Punishment {
                 getStart(), getEnd(), getCalculation());
         if (result.getStatus() == DatabaseManager.PunishmentCreationResult.Status.CREATED) {
             id = result.getId();
-            completeCreation(silent, 0);
+            completeCreation(silent, 0, result.getHistoryId());
         } else if (result.getStatus() == DatabaseManager.PunishmentCreationResult.Status.FAILED) {
             logCreationFailure();
         }
@@ -205,8 +206,10 @@ public class Punishment {
         Universal.get().log("!! Failed at: " + toString());
     }
 
-    private void completeCreation(boolean silent, int cWarnings) {
-        PunishmentManager.get().addLoadedPunishment(this, false);
+    private void completeCreation(boolean silent, int cWarnings, int historyId) {
+        Punishment historyEntry = new Punishment(name, uuid, getReason(), operator, type,
+                start, end, calculation, historyId, silent);
+        PunishmentManager.get().addLoadedPunishment(this, false, historyEntry);
 
         if (!silent) {
             runPostCommit("announce punishment", () -> announce(cWarnings));
@@ -219,7 +222,7 @@ public class Punishment {
                 if (getType().getBasic() == PunishmentType.BAN || getType() == PunishmentType.KICK) {
                     mi.runSync(() -> mi.kickPlayer(getName(), getLayoutBSN()));
                 } else if (player != null) {
-                    PunishmentManager.get().addLoadedPunishment(this, true);
+                    PunishmentManager.get().addLoadedPunishment(this, true, historyEntry);
                     if (getType().getBasic() != PunishmentType.NOTE) {
                         for (String str : getLayout()) {
                             mi.sendMessage(player, str);

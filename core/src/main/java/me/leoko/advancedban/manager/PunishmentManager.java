@@ -247,12 +247,49 @@ public class PunishmentManager {
 
     /** Adds a persisted punishment to the local caches without racing a refresh. */
     public void addLoadedPunishment(Punishment punishment, boolean current) {
+        addLoadedPunishment(punishment, current, punishment);
+    }
+
+    public void addLoadedPunishment(Punishment punishment, boolean current, Punishment historyEntry) {
         synchronized (cacheRefreshLock) {
-            history.add(punishment);
+            mergeRows(history, Collections.singleton(historyEntry));
             if (current || (punishment.getType() != PunishmentType.KICK && isCached(punishment.getUuid()))) {
-                punishments.add(punishment);
+                mergeRows(punishments, Collections.singleton(punishment));
             }
         }
+    }
+
+    public void accept(InterimData data) {
+        synchronized (cacheRefreshLock) {
+            mergeRows(punishments, data.getPunishments());
+            mergeRows(history, data.getHistory());
+            setCached(data);
+        }
+    }
+
+    // A login can load fresh objects for rows already cached by creation or another login.
+    private static void mergeRows(Set<Punishment> cache, Set<Punishment> rows) {
+        if (rows.isEmpty()) {
+            return;
+        }
+        Map<Integer, Punishment> pending = new HashMap<>();
+        for (Punishment row : rows) {
+            if (row.getId() == -1) {
+                cache.add(row);
+            } else {
+                pending.put(row.getId(), row);
+            }
+        }
+        for (Punishment existing : cache) {
+            Punishment incoming = pending.get(existing.getId());
+            if (incoming != null && Objects.equals(incoming.getUuid(), existing.getUuid())) {
+                pending.remove(existing.getId());
+            }
+            if (pending.isEmpty()) {
+                return;
+            }
+        }
+        cache.addAll(pending.values());
     }
 
     /**

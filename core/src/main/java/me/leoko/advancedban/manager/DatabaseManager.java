@@ -210,16 +210,21 @@ public class DatabaseManager {
      *         kick, or {@code null} when nothing was committed
      */
     public synchronized Integer createPunishment(boolean kick, Object... parameters) {
+        PunishmentCreationResult result = createPunishmentWithHistory(kick, parameters);
+        return result.getStatus() == PunishmentCreationResult.Status.CREATED ? result.getId() : null;
+    }
+
+    public synchronized PunishmentCreationResult createPunishmentWithHistory(boolean kick, Object... parameters) {
         if (!authorityAccessAllowed() || dataSource == null) {
-            return null;
+            return PunishmentCreationResult.failed();
         }
 
         try (Connection connection = dataSource.getConnection()) {
             connection.setAutoCommit(false);
             try {
-                int punishmentId = persistPunishment(connection, kick, parameters);
+                PunishmentCreationResult result = persistPunishment(connection, kick, parameters);
                 connection.commit();
-                return punishmentId;
+                return result;
             } catch (SQLException | RuntimeException exception) {
                 try {
                     connection.rollback();
@@ -231,7 +236,7 @@ public class DatabaseManager {
         } catch (SQLException | RuntimeException exception) {
             Universal.get().log("An unexpected error has occurred saving a punishment in the database");
             Universal.get().debugException(exception);
-            return null;
+            return PunishmentCreationResult.failed();
         }
     }
 
@@ -284,9 +289,9 @@ public class DatabaseManager {
                         connection.rollback();
                         return PunishmentCreationResult.alreadyActive();
                     }
-                    int punishmentId = persistPunishment(connection, kick, parameters);
+                    PunishmentCreationResult result = persistPunishment(connection, kick, parameters);
                     connection.commit();
-                    return PunishmentCreationResult.created(punishmentId);
+                    return result;
                 } catch (SQLException | RuntimeException exception) {
                     rollback(connection, exception);
                     throw exception;
@@ -314,10 +319,19 @@ public class DatabaseManager {
         }
     }
 
-    private int persistPunishment(Connection connection, boolean kick, Object... parameters) throws SQLException {
-        try (PreparedStatement history = connection.prepareStatement(SQLQuery.INSERT_PUNISHMENT_HISTORY.toString())) {
+    private PunishmentCreationResult persistPunishment(Connection connection, boolean kick, Object... parameters) throws SQLException {
+        // Kicks only insert history, so the two tables have independent ID sequences.
+        int historyId;
+        try (PreparedStatement history = connection.prepareStatement(
+                SQLQuery.INSERT_PUNISHMENT_HISTORY.toString(), Statement.RETURN_GENERATED_KEYS)) {
             setParameters(history, parameters);
             history.executeUpdate();
+            try (ResultSet keys = history.getGeneratedKeys()) {
+                if (!keys.next()) {
+                    throw new SQLException("Inserted punishment history ID was unavailable");
+                }
+                historyId = keys.getInt(1);
+            }
         }
 
         int punishmentId = -1;
@@ -347,7 +361,7 @@ public class DatabaseManager {
                 }
             }
         }
-        return punishmentId;
+        return new PunishmentCreationResult(PunishmentCreationResult.Status.CREATED, punishmentId, historyId);
     }
 
     private boolean hasActivePunishment(Connection connection, String target, String legacyTarget,
@@ -407,22 +421,24 @@ public class DatabaseManager {
 
         private final Status status;
         private final int id;
+        private final int historyId;
 
-        private PunishmentCreationResult(Status status, int id) {
+        private PunishmentCreationResult(Status status, int id, int historyId) {
             this.status = status;
             this.id = id;
+            this.historyId = historyId;
         }
 
         public static PunishmentCreationResult created(int id) {
-            return new PunishmentCreationResult(Status.CREATED, id);
+            return new PunishmentCreationResult(Status.CREATED, id, -1);
         }
 
         public static PunishmentCreationResult alreadyActive() {
-            return new PunishmentCreationResult(Status.ALREADY_ACTIVE, -1);
+            return new PunishmentCreationResult(Status.ALREADY_ACTIVE, -1, -1);
         }
 
         public static PunishmentCreationResult failed() {
-            return new PunishmentCreationResult(Status.FAILED, -1);
+            return new PunishmentCreationResult(Status.FAILED, -1, -1);
         }
 
         public Status getStatus() {
@@ -431,6 +447,10 @@ public class DatabaseManager {
 
         public int getId() {
             return id;
+        }
+
+        public int getHistoryId() {
+            return historyId;
         }
     }
 
