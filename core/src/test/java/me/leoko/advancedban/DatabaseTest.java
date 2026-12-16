@@ -98,6 +98,58 @@ public class DatabaseTest {
     }
 
     @Test
+    public void ipListGroupsAccountsAndPagesByMostRecentLogin() {
+        DatabaseManager database = DatabaseManager.get();
+        TestMethods methods = (TestMethods) Universal.get().getMethods();
+        List<String> messages = methods.getSentMessages();
+        String first = "000000000000000000000000000000f2";
+        String second = "000000000000000000000000000000f3";
+        String shared = "2001:db8::81";
+        long now = System.currentTimeMillis();
+        try {
+            for (int i = 1; i <= 8; i++) {
+                assertTrue(database.recordIpHistory(ipEntry(first, "One", "192.0.2." + i, now)));
+            }
+            assertTrue(database.recordIpHistory(ipEntry(first, "One", shared, now)));
+            assertTrue(database.recordIpHistory(ipEntry(second, "List", shared, now + 1)));
+            assertTrue(database.recordIpHistory(ipEntry(second, "List", shared, now + 2)));
+
+            messages.clear();
+            methods.setPermissions(false);
+            assertTrue(CommandManager.get().executeNow("viewer", "ipgroup", new String[]{"list"}));
+            assertEquals(1, messages.size());
+            assertTrue(messages.get(0).contains("General.NoPerms"));
+
+            methods.setPermissions(true);
+            messages.clear();
+            assertTrue(CommandManager.get().executeNow("operator", "ipgroup", new String[]{"list"}));
+            assertTrue(messages.get(1).contains(shared));
+            assertTrue(messages.get(1).contains("2アカウント"));
+            assertEquals(7L, messages.stream().filter(line -> line.contains("192.0.2.")).count());
+            assertTrue(messages.stream().anyMatch(line -> line.contains("/ipgroup list 2")));
+
+            messages.clear();
+            assertTrue(CommandManager.get().executeNow("operator", "ipgroup", new String[]{"LIST", "2"}));
+            assertTrue(messages.get(1).contains("192.0.2.8"));
+            assertFalse(messages.stream().anyMatch(line -> line.contains("/ipgroup list 3")));
+
+            messages.clear();
+            assertTrue(CommandManager.get().executeNow("operator", "ipgroup", new String[]{"player:List"}));
+            assertTrue(messages.get(0).contains("起点=List"));
+
+            for (String page : Arrays.asList("3", "536870913")) {
+                messages.clear();
+                assertTrue(CommandManager.get().executeNow("operator", "ipgroup", new String[]{"list", page}));
+                assertTrue(messages.get(0).contains("範囲外"));
+            }
+        } finally {
+            methods.setPermissions(true);
+            database.deleteIpHistoryBySubject("uuid:" + first);
+            database.deleteIpHistoryBySubject("uuid:" + second);
+        }
+    }
+
+    @Test
     public void ipGroupDetailCommandsReadRecordedHistory() {
         String name = "DetailPlayer";
         String uuid = "000000000000000000000000000000f1";

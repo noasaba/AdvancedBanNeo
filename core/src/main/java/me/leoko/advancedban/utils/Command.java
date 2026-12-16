@@ -438,7 +438,7 @@ public enum Command {
             Command::validateIpGroupArguments,
             new CleanTabCompleter((user, args) -> {
                 if (args.length == 1) {
-                    return list(CleanTabCompleter.PLAYER_PLACEHOLDER, "info", "ip", "import");
+                    return list(CleanTabCompleter.PLAYER_PLACEHOLDER, "list", "info", "ip", "import");
                 }
                 if (args.length == 2 && "import".equalsIgnoreCase(args[0])) {
                     return list("check", "start", "status", "pause", "resume", "cancel", "report");

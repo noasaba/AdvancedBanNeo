@@ -42,7 +42,16 @@ by default; enabling it sends observed IP addresses to ipinfo.io.
 ## Commands and permissions
 
 - `/ipgroup <player> [page]` — inspect the reachable group and the IP/time
-  evidence. Requires `ab.ipgroup.view`.
+  evidence. For names matching subcommands, use `/ipgroup player:List`, for
+  example. Requires `ab.ipgroup.view`.
+- `/ipgroup list [page]` — list eight recorded IP addresses per page, most recent
+  login first. Each row shows the last login and the number of distinct account
+  keys seen at that address within `IPHistory.SearchDays`. Repeated logins by
+  the same account count once. Requires `ab.ipgroup.view`.
+- `/ipgroup ip <IP> [page]` — show accounts recorded at an IPv4 or IPv6 address.
+  Requires `ab.ipgroup.view`.
+- `/ipgroup info <player> [page]` — show the player's recorded IP addresses
+  and imported login history. Requires `ab.ipgroup.view`.
 - `/ipgroup import check|start|status|pause|resume|cancel|report` — inspect and
   control the legacy import. It reads `import/iplistener.db` by default and
   requires `ab.ipgroup.import`.

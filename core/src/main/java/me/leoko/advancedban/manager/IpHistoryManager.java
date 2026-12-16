@@ -251,7 +251,7 @@ public final class IpHistoryManager {
         return new SearchResult(root, accounts, paths, truncated, searchDays());
     }
 
-    private long searchCutoff() {
+    long searchCutoff() {
         long days = searchDays();
         if (days <= 0) {
             return 0L;

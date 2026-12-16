@@ -10,6 +10,7 @@ import me.leoko.advancedban.manager.IpHistoryManager.SearchResult;
 import me.leoko.advancedban.manager.IpHistoryImportJob;
 import me.leoko.advancedban.manager.LegacyIpHistoryImporter;
 import me.leoko.advancedban.manager.DatabaseManager;
+import me.leoko.advancedban.manager.DatabaseManager.IpAddressSummary;
 import me.leoko.advancedban.manager.MessageManager;
 import me.leoko.advancedban.manager.PunishmentManager;
 import me.leoko.advancedban.manager.UUIDManager;
@@ -32,7 +33,7 @@ import java.util.concurrent.ConcurrentHashMap;
 /** Search display and explicitly confirmed account-wide bans for an IP group. */
 public final class IpGroupCommandProcessor {
     public static final String SEARCH_USAGE = "§cUsage: /ipgroup <player> [page] | /ipgroup info <player> [page]"
-            + " | /ipgroup ip <IP> [page] | /ipgroup import [action]";
+            + " | /ipgroup ip <IP> [page] | /ipgroup list [page] | /ipgroup import [action]";
     public static final String BAN_USAGE = "§cUsage: /ipgroupban <player> <reason...> | /ipgroupban confirm <token>";
     private static final int PAGE_SIZE = 8;
     private static final long DEFAULT_CONFIRM_TTL_MILLIS = 120_000L;
@@ -60,26 +61,21 @@ public final class IpGroupCommandProcessor {
             return;
         }
 
-        int page = 1;
-        if (args.length > 1) {
-            try {
-                page = Integer.parseInt(args[1]);
-            } catch (NumberFormatException exception) {
-                MessageManager.sendMessage(input.getSender(), "§cページ番号は整数で指定してください。");
-                return;
-            }
-        }
-        if (page < 1) {
-            MessageManager.sendMessage(input.getSender(), "§cページ番号は1以上で指定してください。");
+        int page = pageArgument(input, args, 1);
+        if (page < 1) return;
+        if ("list".equalsIgnoreCase(args[0])) {
+            listAddresses(input.getSender(), page);
             return;
         }
-        SearchResult result = IpHistoryManager.get().search(args[0]);
+        // A valid player name may also be a subcommand, for example "List".
+        String playerName = args[0].regionMatches(true, 0, "player:", 0, 7) ? args[0].substring(7) : args[0];
+        SearchResult result = IpHistoryManager.get().search(playerName);
         if (result.getError() != null) {
             MessageManager.sendMessage(input.getSender(), "§c" + result.getError());
             return;
         }
         if (auditEnabled()) {
-            Universal.get().log("IP group search by " + safeName(input.getSender()) + " for " + args[0]
+            Universal.get().log("IP group search by " + safeName(input.getSender()) + " for " + playerName
                     + " returned " + result.getAccounts().size() + " accounts"
                     + (result.isTruncated() ? " (truncated)" : "") + ".");
         }
@@ -91,7 +87,7 @@ public final class IpGroupCommandProcessor {
         }
         MethodInterface methods = Universal.get().getMethods();
         String window = result.getSearchDays() == 0 ? "全期間" : (result.getSearchDays() + "日以内");
-        MessageManager.sendMessage(input.getSender(), "§6IP関連グループ §7起点=" + args[0]
+        MessageManager.sendMessage(input.getSender(), "§6IP関連グループ §7起点=" + playerName
                 + " / accounts=" + accounts.size() + " / 範囲=" + window + " / page=" + page + "/" + pages);
         if (result.isTruncated()) {
             MessageManager.sendMessage(input.getSender(), "§c検索上限に達したため結果は不完全です。一括BANできません。");
@@ -138,6 +134,38 @@ public final class IpGroupCommandProcessor {
         }
         MessageManager.sendMessage(input.getSender(), "§7次ページ: /ipgroup " + args[0] + " <page>"
                 + " §8| §7未確定UUIDは一括BANの対象外です。");
+    }
+
+    private static void listAddresses(Object sender, int page) {
+        if (!IpHistoryManager.get().enabled()) {
+            MessageManager.sendMessage(sender, "§cIP履歴が無効です。");
+            return;
+        }
+        long offset = (page - 1L) * PAGE_SIZE;
+        if (offset > Integer.MAX_VALUE - PAGE_SIZE) {
+            MessageManager.sendMessage(sender, "§cページが範囲外です。");
+            return;
+        }
+        // Fetch one extra address to decide whether a next page exists.
+        List<IpAddressSummary> addresses = DatabaseManager.get().listIpAddresses((int) offset, PAGE_SIZE + 1);
+        if (addresses == null) {
+            MessageManager.sendMessage(sender, "§cIP一覧を取得できませんでした。");
+            return;
+        }
+        if (auditEnabled()) {
+            Universal.get().log("IP address list viewed by " + safeName(sender) + " (page " + page + ").");
+        }
+        if (addresses.isEmpty()) {
+            MessageManager.sendMessage(sender, page == 1 ? "§eIP履歴がありません。" : "§cページが範囲外です。");
+            return;
+        }
+        MessageManager.sendMessage(sender, "§6IP一覧 §7（最終ログイン順・" + page + "ページ目）");
+        for (IpAddressSummary row : historyPage(addresses, 0)) {
+            MessageManager.sendMessage(sender, "§f" + row.getAddress() + " §7" + row.getAccountCount()
+                    + "アカウント §8| §7最終ログイン " + date(row.getLastSeen()));
+        }
+        MessageManager.sendMessage(sender, "§7詳細は /ipgroup ip <IP>"
+                + (addresses.size() > PAGE_SIZE ? " §8| §7次へ /ipgroup list " + (page + 1) : ""));
     }
 
     private static void importCommand(Command.CommandInput input, String[] args) {
@@ -294,7 +322,7 @@ public final class IpGroupCommandProcessor {
         return (int) offset;
     }
 
-    private static List<IpHistoryEntry> historyPage(List<IpHistoryEntry> entries, int offset) {
+    private static <T> List<T> historyPage(List<T> entries, int offset) {
         if (offset >= entries.size()) return Collections.emptyList();
         return entries.subList(offset, offset + Math.min(PAGE_SIZE, entries.size() - offset));
     }

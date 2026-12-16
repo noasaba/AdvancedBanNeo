@@ -649,6 +649,50 @@ public class DatabaseManager {
         return selectIpHistory("ipAddress = ? AND lastSeen >= ?", ipAddress, since);
     }
 
+    /** Each (subjectKey, ipAddress) pair has one row, even after repeated logins. */
+    public synchronized List<IpAddressSummary> listIpAddresses(int offset, int limit) {
+        if (!authorityAccessAllowed() || dataSource == null) {
+            return null;
+        }
+        String table = useMySQL ? "`IPHistory`" : "IPHistory";
+        String sql = "SELECT ipAddress, COUNT(*), MAX(lastSeen) FROM " + table
+                + " WHERE lastSeen >= ? GROUP BY ipAddress"
+                + " ORDER BY MAX(lastSeen) DESC, ipAddress ASC LIMIT ? OFFSET ?";
+        try (Connection connection = dataSource.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setLong(1, IpHistoryManager.get().searchCutoff());
+            statement.setInt(2, limit);
+            statement.setInt(3, offset);
+            try (ResultSet result = statement.executeQuery()) {
+                List<IpAddressSummary> addresses = new ArrayList<>();
+                while (result.next()) {
+                    addresses.add(new IpAddressSummary(result.getString(1), result.getLong(2), result.getLong(3)));
+                }
+                return addresses;
+            }
+        } catch (SQLException exception) {
+            Universal.get().log("Failed to list recorded IP addresses.");
+            Universal.get().debugException(exception);
+            return null;
+        }
+    }
+
+    public static final class IpAddressSummary {
+        private final String address;
+        private final long accountCount;
+        private final long lastSeen;
+
+        private IpAddressSummary(String address, long accountCount, long lastSeen) {
+            this.address = address;
+            this.accountCount = accountCount;
+            this.lastSeen = lastSeen;
+        }
+
+        public String getAddress() { return address; }
+        public long getAccountCount() { return accountCount; }
+        public long getLastSeen() { return lastSeen; }
+    }
+
     public synchronized List<IpHistoryEntry> getIpHistoryByName(String name, long since) {
         return selectIpHistory("LOWER(playerName) = LOWER(?) AND lastSeen >= ?", name, since);
     }
