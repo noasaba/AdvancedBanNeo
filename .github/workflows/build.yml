@@ -2,7 +2,10 @@ name: Build Workflow
 
 on:
   push:
-    branches: [ development ]
+    branches: [ codex/verify-velocity-a04ae0d ]
+
+permissions:
+  contents: read
 
 jobs:
   build:
